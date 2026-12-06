@@ -136,7 +136,18 @@ jobs:
           python3 branding/apply-branding.py
       - name: The release build, unsigned
         working-directory: android
-        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew --no-daemon assembleRelease
+        # Gradle plugin resolution from the plugin portal flakes
+        # occasionally (run 3 failed in 16s resolving the foojay plugin,
+        # after runs 1–2 resolved it fine), so retry the build once.
+        run: |
+          for attempt in 1 2; do
+            if ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew --no-daemon assembleRelease; then
+              break
+            fi
+            if [ "$attempt" = 2 ]; then exit 1; fi
+            echo "Gradle attempt $attempt failed, retrying in 60s"
+            sleep 60
+          done
       - name: Its version is the release's
         id: version
         run: |
