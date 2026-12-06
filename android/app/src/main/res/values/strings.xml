@@ -5,7 +5,7 @@
      A key added here needs the same key, with the same placeholders, in values-de, values-fr,
      values-in, values-zh-rCN and values-zh-rTW: StringsParityTest fails otherwise. -->
 <resources>
-    <string name="app_name" translatable="false">Skykeep</string>
+    <string name="app_name" translatable="false">iCloud Sync</string>
     <!-- The Share sheet entry: what it does, as the desktop's right-click menu says it. -->
     <string name="send_to_iphone">Send to iPhone</string>
     <!-- Home screen widgets -->

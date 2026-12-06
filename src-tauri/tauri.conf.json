@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Skykeep",
+  "productName": "iCloud Sync",
   "version": "0.1.60",
   "identifier": "io.github.yashwanthkamireddi.Skykeep",
   "build": {
@@ -12,7 +12,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Skykeep",
+        "title": "iCloud Sync",
         "width": 1040,
         "height": 720,
         "minWidth": 480,
@@ -45,14 +45,21 @@
     "category": "Productivity",
     "fileAssociations": [
       {
-        "ext": ["ics", "ical", "icalendar"],
+        "ext": [
+          "ics",
+          "ical",
+          "icalendar"
+        ],
         "name": "iCalendar",
         "description": "Calendar events",
         "mimeType": "text/calendar",
         "role": "Viewer"
       },
       {
-        "ext": ["vcf", "vcard"],
+        "ext": [
+          "vcf",
+          "vcard"
+        ],
         "name": "vCard",
         "description": "Contact card",
         "mimeType": "text/vcard",
@@ -62,7 +69,7 @@
     "shortDescription": "Your iPhone's Notes, Reminders, Calendar, Contacts, Drive and Photos",
     "longDescription": "Your iPhone's Notes, Reminders, Calendar, Contacts, iCloud Drive and Photos as real desktop apps. Skykeep keeps your iCloud on your computer and syncs it both ways with your iPhone, iPad and Mac, on a native Rust engine, not icloud.com in a window. An independent project, not affiliated with or endorsed by Apple Inc. iCloud is a trademark of Apple Inc.",
     "licenseFile": "../LICENSE",
-    "homepage": "https://github.com/YashwanthKamireddi/Skykeep",
+    "homepage": "https://github.com/bstawy/Skykeep",
     "publisher": "Yashwanth Kamireddi",
     "windows": {
       "nsis": {
@@ -73,8 +80,13 @@
         "installerHooks": "../packaging/windows/installer-hooks.nsh"
       },
       "wix": {
-        "fragmentPaths": ["../packaging/windows/app-shortcuts.wxs"],
-        "componentRefs": ["SkykeepAppShortcuts", "SkykeepSendTo"]
+        "fragmentPaths": [
+          "../packaging/windows/app-shortcuts.wxs"
+        ],
+        "componentRefs": [
+          "SkykeepAppShortcuts",
+          "SkykeepSendTo"
+        ]
       },
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
@@ -94,7 +106,10 @@
           "gstreamer1.0-plugins-good",
           "gstreamer1.0-libav"
         ],
-        "recommends": ["gstreamer1.0-plugins-bad", "fuse3"],
+        "recommends": [
+          "gstreamer1.0-plugins-bad",
+          "fuse3"
+        ],
         "desktopTemplate": "../packaging/io.github.yashwanthkamireddi.Skykeep.desktop.in",
         "files": {
           "/usr/share/metainfo/io.github.yashwanthkamireddi.Skykeep.metainfo.xml": "../packaging/io.github.yashwanthkamireddi.Skykeep.metainfo.xml",
@@ -190,7 +205,10 @@
           "(gstreamer1-plugin-libav or gstreamer-plugins-libav)",
           "(gstreamer1-plugin-openh264 or gstreamer-plugin-openh264)"
         ],
-        "recommends": ["(gstreamer1-plugins-bad-free or gstreamer-plugins-bad)", "fuse3"],
+        "recommends": [
+          "(gstreamer1-plugins-bad-free or gstreamer-plugins-bad)",
+          "fuse3"
+        ],
         "desktopTemplate": "../packaging/io.github.yashwanthkamireddi.Skykeep.desktop.in",
         "files": {
           "/usr/share/metainfo/io.github.yashwanthkamireddi.Skykeep.metainfo.xml": "../packaging/io.github.yashwanthkamireddi.Skykeep.metainfo.xml",
@@ -285,9 +303,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ0NTY5QjZBMEYxODdFNzkKUldSNWZoZ1BhcHRXMUxlV3E1MXdFeGl1YmVTR3FTbEQ4a0RoUVRKaGxnRkM2TGgxTDlRZXpSWU0K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlFM0IzQTE1QjlENzI1MzYKUldRMkpkZTVGVG83bnE0cmx6L2FDUyswbXhmNysxYWdzNXdTVXV6elpjNzh2YWdLUkRmRUVRQnoK",
       "endpoints": [
-        "https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/latest.json"
+        "https://github.com/bstawy/Skykeep/releases/latest/download/latest.json"
       ],
       "requireSignedVersion": true,
       "windows": {

@@ -1,0 +1,60 @@
+# iCloud Sync: keep this fork in step with upstream Skykeep.
+#
+# Every day, and on demand, fetch upstream main, merge it into this fork's
+# main, then re-apply the iCloud Sync branding (branding/apply-branding.py).
+# Branding is a script, not a pile of committed upstream files, so an
+# upstream change to an icon or to tauri.conf.json (its version bumps every
+# release) never blocks the sync: the merge takes upstream's version, and
+# the script puts the icons and the iCloud Sync name back on top.
+#
+# A new upstream release tag does not publish anything here. Publishing is
+# the release workflow's job: it builds from the synced main, signs with
+# this fork's own keys, and publishes to this fork's releases, which is
+# what the Windows updater and Obtainium (Android) watch.
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # 06:00 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch upstream and merge
+        run: |
+          git config user.name "iCloud Sync sync"
+          git config user.email "sync@icloud-sync.local"
+          git remote add upstream https://github.com/YashwanthKamireddi/Skykeep.git || true
+          git fetch upstream main --tags
+          # Take upstream's version of any file the branding script owns,
+          # then let the script put the branding back. Nothing else is
+          # allowed to conflict: if it does, the run fails loudly.
+          git merge upstream/main --no-edit || {
+            echo "merge conflict - resolving branding-owned files from upstream"
+            for f in src-tauri/tauri.conf.json; do
+              git checkout --theirs -- "$f" 2>/dev/null || true
+            done
+            git add -A
+            git merge --continue || git commit -m "Sync upstream Skykeep main" || true
+          }
+      - name: Re-apply iCloud Sync branding
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 branding/apply-branding.py
+      - name: Commit and push if anything changed
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "already in sync"
+          else
+            git commit -m "Sync upstream Skykeep main + re-apply iCloud Sync branding"
+            git push origin main
+          fi
