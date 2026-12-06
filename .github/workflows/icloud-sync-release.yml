@@ -123,6 +123,9 @@ jobs:
           java-version: 17
       - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: cargo install cargo-ndk --version 4.1.2 --locked
+      # The Gradle :app:engineLicences task runs `cargo about`; upstream
+      # installs it in linux.yml, so install it here too.
+      - run: cargo install cargo-about --version 0.9.3 --locked
       - name: Apply branding (icons + names from branding/icons)
         run: |
           python3 -m pip install --quiet pillow
