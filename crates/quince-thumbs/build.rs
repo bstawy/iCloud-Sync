@@ -1,4 +1,4 @@
-//! quince_thumbs.dll's version information: product "Skykeep" and the app's version (this
+//! quince_thumbs.dll's version information: product "iCloud Sync" and the app's version (this
 //! crate's version is kept at the app's by bump-version.py), as skykeep.exe carries from
 //! tauri-build. SignPath signs only PE files whose ProductName and ProductVersion match the
 //! release, and Windows shows them under the file's Properties › Details.
@@ -34,13 +34,13 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName", "Skykeep"
-      VALUE "FileDescription", "Skykeep File Explorer extension"
+      VALUE "CompanyName", "iCloud Sync"
+      VALUE "FileDescription", "iCloud Sync File Explorer extension"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "quince_thumbs"
       VALUE "LegalCopyright", "GPL-3.0"
       VALUE "OriginalFilename", "quince_thumbs.dll"
-      VALUE "ProductName", "Skykeep"
+      VALUE "ProductName", "iCloud Sync"
       VALUE "ProductVersion", "{version}"
     END
   END
