@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
-# A DLL File Explorer loads (the thumbnail provider), and a library Skykeep uses for the same
+# A DLL File Explorer loads (the thumbnail provider), and a library iCloud Sync uses for the same
 # pipe's name and messages, so the two sides can never disagree.
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -27,7 +27,7 @@ windows = { version = "0.62", features = [
 ] }
 windows-core = "0.62"
 
-# The DLL's version information (ProductName "Skykeep", its version): Windows shows it under
+# The DLL's version information (ProductName "iCloud Sync", its version): Windows shows it under
 # Properties › Details, and SignPath signs only files that name the product and version.
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
