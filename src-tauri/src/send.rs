@@ -556,7 +556,7 @@ pub(crate) fn not_sent(name: &str) -> bool {
 
 /// The entry in File Explorer's Send to menu, as it shows there.
 #[cfg(windows)]
-const SEND_TO_ENTRY: &str = "iPhone (Skykeep).lnk";
+const SEND_TO_ENTRY: &str = "iPhone (iCloud Sync).lnk";
 
 /// File Explorer's Send to → iPhone (Skykeep): a shortcut in this person's Send To folder,
 /// made each time Skykeep starts if it is missing or points at another copy, so a new install,
