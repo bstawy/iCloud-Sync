@@ -30,7 +30,7 @@ import base64 as _b64
 for _b in sorted(ICONS.glob("*.png.b64")):
     _png = _b.with_suffix("")
     if not _png.exists():
-        _png.write_bytes(_b64.b64decode(_b.read_text()))
+        _png.write_bytes(_b64.b64decode(_b.read_text(encoding="utf-8")))
 
 from PIL import Image
 
@@ -78,26 +78,26 @@ def icons():
 
 def rename():
     conf_path = ROOT / "src-tauri/tauri.conf.json"
-    conf = json.loads(conf_path.read_text())
+    conf = json.loads(conf_path.read_text(encoding="utf-8"))
     conf["productName"] = "iCloud Sync"
     conf["app"]["windows"][0]["title"] = "iCloud Sync"
-    conf["bundle"]["homepage"] = "https://github.com/bstawy/Skykeep"
+    conf["bundle"]["homepage"] = "https://github.com/bstawy/iCloud-Sync"
     conf["plugins"]["updater"]["endpoints"] = [
-        "https://github.com/bstawy/Skykeep/releases/latest/download/latest.json"
+        "https://github.com/bstawy/iCloud-Sync/releases/latest/download/latest.json"
     ]
     pubkey = os.environ.get("ICLOUD_SYNC_PUBKEY", "").strip()
     if pubkey:
         conf["plugins"]["updater"]["pubkey"] = pubkey
-    conf_path.write_text(json.dumps(conf, indent=2) + "\n")
+    conf_path.write_text(json.dumps(conf, indent=2) + "\n", encoding="utf-8")
 
     p = ROOT / "android/app/src/main/res/values/strings.xml"
-    t = p.read_text()
+    t = p.read_text(encoding="utf-8")
     t = t.replace('<string name="app_name" translatable="false">Skykeep</string>',
                   '<string name="app_name" translatable="false">iCloud Sync</string>')
-    p.write_text(t)
+    p.write_text(t, encoding="utf-8")
 
     for f in (ROOT / "packaging/apps").glob("*.desktop"):
-        txt = f.read_text()
+        txt = f.read_text(encoding="utf-8")
         txt = (txt.replace("Skykeep Notes", "iCloud Notes")
                   .replace("Skykeep Reminders", "iCloud Reminders")
                   .replace("Skykeep Calendar", "iCloud Calendar")
@@ -106,26 +106,26 @@ def rename():
                   .replace("Skykeep Photos", "iCloud Photos")
                   .replace("Skykeep Send to iPhone", "iCloud Send to iPhone"))
         txt = re.sub(r"^(Name=)Skykeep$", r"\1iCloud Sync", txt, flags=re.M)
-        f.write_text(txt)
+        f.write_text(txt, encoding="utf-8")
 
     wxs = ROOT / "packaging/windows/app-shortcuts.wxs"
-    t = wxs.read_text()
+    t = wxs.read_text(encoding="utf-8")
     for a, b in [("Skykeep Notes", "iCloud Notes"), ("Skykeep Reminders", "iCloud Reminders"),
                  ("Skykeep Calendar", "iCloud Calendar"), ("Skykeep Contacts", "iCloud Contacts"),
                  ("Skykeep Drive", "iCloud Drive"), ("Skykeep Photos", "iCloud Photos")]:
         t = t.replace(f'Name="{a}"', f'Name="{b}"')
     t = t.replace("iPhone (Skykeep).lnk", "iPhone (iCloud Sync).lnk")
-    wxs.write_text(t)
+    wxs.write_text(t, encoding="utf-8")
 
     nsh = ROOT / "packaging/windows/installer-hooks.nsh"
-    t = nsh.read_text().replace("iPhone (Skykeep).lnk", "iPhone (iCloud Sync).lnk")
-    nsh.write_text(t)
+    t = nsh.read_text(encoding="utf-8").replace("iPhone (Skykeep).lnk", "iPhone (iCloud Sync).lnk")
+    nsh.write_text(t, encoding="utf-8")
 
     send = ROOT / "src-tauri/src/send.rs"
-    t = send.read_text()
+    t = send.read_text(encoding="utf-8")
     t = t.replace('const SEND_TO_ENTRY: &str = "iPhone (Skykeep).lnk";',
                   'const SEND_TO_ENTRY: &str = "iPhone (iCloud Sync).lnk";')
-    send.write_text(t)
+    send.write_text(t, encoding="utf-8")
     print("rename: ok")
 
 
