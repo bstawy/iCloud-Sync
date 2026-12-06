@@ -245,7 +245,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
         run: |
+          # Asset names contain spaces ("iCloud Sync_0.1.60_x64-setup.exe"),
+          # so an unquoted $(find ...) splits them and gh reports "no
+          # matches found". Collect them NUL-delimited into an array instead.
+          mapfile -d '' assets < <(find dist -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.sig' -o -name '*.apk' -o -name 'SHA256SUMS-*.txt' -o -name 'latest.json' \) -print0 | sort -z)
           gh release create "$TAG" --title "iCloud Sync ${TAG}" \
             --notes "iCloud Sync — Skykeep with Apple-style icons, renamed to iCloud Sync, and its own update channel. Windows: install once from the -setup.exe; afterwards updates arrive in the app. Android: install the APK once (uninstall the official Skykeep app first); afterwards Obtainium watches this repo's releases for updates." \
-            $(find dist -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.sig' -o -name '*.apk' -o -name 'SHA256SUMS-*.txt' -o -name 'latest.json' \) | sort)
+            "${assets[@]}"
           gh release view "$TAG" --json assets --jq '.assets[].name'
