@@ -124,8 +124,12 @@ jobs:
       - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       # The Gradle :app:engineLicences task runs `cargo about`; upstream
-      # installs it in linux.yml, so install it here too.
-      - run: cargo install cargo-about --version 0.9.3 --locked
+      # installs it in linux.yml, so install it here too. (Plain
+      # `cargo install cargo-about` does NOT install the binary: it needs
+      # the `cli` feature, so use the same prebuilt install as upstream.)
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-about@0.9.3
       - name: Apply branding (icons + names from branding/icons)
         run: |
           python3 -m pip install --quiet pillow
