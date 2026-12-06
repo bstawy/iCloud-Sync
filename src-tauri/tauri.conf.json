@@ -303,7 +303,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlFM0IzQTE1QjlENzI1MzYKUldRMkpkZTVGVG83bnE0cmx6L2FDUyswbXhmNysxYWdzNXdTVXV6elpjNzh2YWdLUkRmRUVRQnoK",
+      "pubkey": "RWQ2Jde5FTo7nq4rlz/aCS+0mxf7+1ags5wSUuzzZc78vagKRDfEEQBz",
       "endpoints": [
         "https://github.com/bstawy/Skykeep/releases/latest/download/latest.json"
       ],
