@@ -51,7 +51,7 @@ const NOTES_OUTSIDE: &str = "SELECT guid, folder_guid, title,
 pub const SHARED_PREFIX: &str = "shared/";
 
 /// Said when a change is asked of a note or folder someone else shares with this account.
-pub const SHARED_READ_ONLY: &str = "Notes shared with you are read-only in Skykeep for now. Edit them in Notes on your iPhone, iPad or Mac.";
+pub const SHARED_READ_ONLY: &str = "Notes shared with you are read-only in iCloud Sync for now. Edit them in Notes on your iPhone, iPad or Mac.";
 
 /// The name kept here for `record` in the zone `zone` that `owner` shares with this account.
 #[must_use]

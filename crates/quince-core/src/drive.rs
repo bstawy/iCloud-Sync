@@ -61,14 +61,14 @@ pub struct DriveShare {
 
 /// Said when a folder shared with this account could not be listed. The window shows its own
 /// translation of it (src/lib/ipc.ts, `messageOf`), so the two are kept word for word alike.
-pub const SHARED_CANT_OPEN: &str = "Folders shared with you can\u{2019}t be opened in Skykeep yet.";
+pub const SHARED_CANT_OPEN: &str = "Folders shared with you can\u{2019}t be opened in iCloud Sync yet.";
 /// Said when a file shared with this account is asked for: Apple serves it from the owner's
 /// side, a request not yet proven, so none is sent.
 pub const SHARED_CANT_DOWNLOAD: &str =
-    "Files shared with you can\u{2019}t be downloaded in Skykeep yet.";
+    "Files shared with you can\u{2019}t be downloaded in iCloud Sync yet.";
 /// Said for any change to an item shared with this account: refused before Apple is asked, so
 /// nothing of someone else's is renamed, moved or deleted before Skykeep supports shares.
-pub const SHARED_READ_ONLY: &str = "Items shared with you can\u{2019}t be changed in Skykeep yet.";
+pub const SHARED_READ_ONLY: &str = "Items shared with you can\u{2019}t be changed in iCloud Sync yet.";
 
 /// Whether an id names something in someone else's share, by the kind Apple puts at its head:
 /// `SHARED_FILE` and `SHARED_FOLDER` (a share's root as the person it was shared with sees it),
