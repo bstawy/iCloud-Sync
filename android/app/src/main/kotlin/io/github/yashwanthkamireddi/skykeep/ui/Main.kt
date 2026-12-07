@@ -785,7 +785,7 @@ private fun SettingsPage(engine: uniffi.quince_mobile.AccountInterface, account:
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
           Image(painterResource(R.drawable.skykeep_logo), contentDescription = null, modifier = Modifier.size(52.dp))
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Skykeep${version?.let { " $it" } ?: ""}", style = MaterialTheme.typography.titleMedium)
+            Text("iCloud Sync${version?.let { " $it" } ?: ""}", style = MaterialTheme.typography.titleMedium)
             UpdateRow()
           }
         }

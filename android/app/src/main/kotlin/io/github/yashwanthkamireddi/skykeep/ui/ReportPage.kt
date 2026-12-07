@@ -216,7 +216,7 @@ internal fun ReportPage(onBack: () -> Unit) {
               busy = true
               trouble = null
               scope.launch {
-                val name = "Skykeep report " + java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(java.util.Date()) + ".zip"
+                val name = "iCloud Sync report " + java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(java.util.Date()) + ".zip"
                 val file = try {
                   withContext(Dispatchers.IO) { ProblemReport.save(context, shown, name) }
                 } catch (e: Exception) {
@@ -231,7 +231,7 @@ internal fun ReportPage(onBack: () -> Unit) {
                 val facts = shown.getOrNull(1)?.text.orEmpty()
                 val fact = { label: String -> facts.lines().firstNotNullOfOrNull { it.removePrefix("$label: ").takeIf { v -> v != it } } ?: "" }
                 form = ProblemReport.issueUrl(
-                  ProblemReport.AREAS[area], report.text, fact("Skykeep"),
+                  ProblemReport.AREAS[area], report.text, fact("iCloud Sync"),
                   "Android ${fact("Android")}, ${fact("Phone")}", name,
                 )
                 saved = name

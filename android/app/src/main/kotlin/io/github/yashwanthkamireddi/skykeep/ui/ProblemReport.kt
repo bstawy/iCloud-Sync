@@ -75,7 +75,7 @@ object ProblemReport {
       null -> "unknown"
     }
     return listOf(
-      "Skykeep" to "${info?.versionName ?: "unknown"} (${code ?: "?"})",
+      "iCloud Sync" to "${info?.versionName ?: "unknown"} (${code ?: "?"})",
       "Installed from" to installedFrom(installer),
       "Phone" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
       "Android" to "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
@@ -119,7 +119,7 @@ object ProblemReport {
       .take(most)
       .map { e ->
         buildString {
-          append("Skykeep ended: ${kinds[e.reason]}\n")
+          append("iCloud Sync ended: ${kinds[e.reason]}\n")
           append("When: ${java.time.Instant.ofEpochMilli(e.timestamp)}\n")
           append("Process: ${e.processName}\n")
           e.description?.let { append("What: $it\n") }
@@ -136,8 +136,8 @@ object ProblemReport {
 
   fun parts(area: String, summary: String, facts: List<Pair<String, String>>, log: String, crashes: List<String>, scrub: Scrub): List<Part> {
     val out = mutableListOf(
-      Part("report.txt", scrub.text("Skykeep problem report\nPart of Skykeep: ${area.trim()}\nWhat happened: ${summary.trim()}\n")),
-      Part("system.txt", scrub.text("Skykeep diagnostic report\n" + facts.joinToString("") { (k, v) -> "$k: $v\n" })),
+      Part("report.txt", scrub.text("iCloud Sync problem report\nPart of iCloud Sync: ${area.trim()}\nWhat happened: ${summary.trim()}\n")),
+      Part("system.txt", scrub.text("iCloud Sync diagnostic report\n" + facts.joinToString("") { (k, v) -> "$k: $v\n" })),
     )
     if (log.isNotBlank()) out += Part("logcat.txt", scrub.text(log))
     crashes.take(3).forEachIndexed { i, c -> out += Part("crash-${i + 1}.txt", scrub.text(c)) }
