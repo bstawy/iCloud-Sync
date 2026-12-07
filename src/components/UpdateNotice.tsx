@@ -22,7 +22,7 @@ export function UpdateNotice() {
   useTypingReport(Boolean(status && status.install === "here" && NEAR.has(status.phase)));
   if (!status?.prompt || !status.version) return null;
   const s = status;
-  const name = `Skykeep ${s.version}`;
+  const name = `iCloud Sync ${s.version}`;
 
   const apply = () => {
     setError(null);
@@ -120,7 +120,7 @@ function NoticeCard({ failed, onEscape, children }: { failed: boolean; onEscape?
       ref={card}
       className={`toast update-notice${failed ? " is-error" : ""}`}
       role={failed ? "alert" : "group"}
-      aria-label={failed ? undefined : "Skykeep Update"}
+      aria-label={failed ? undefined : "iCloud Sync Update"}
       onKeyDown={(e) => {
         if (e.key === "Escape" && onEscape) {
           e.stopPropagation();

@@ -1,4 +1,4 @@
-import icon from "../assets/skykeep-mark.png";
+import icon from "../assets/icloud-sync-mark.png";
 
 /**
  * Skykeep's icon — the same drawing the dock and launcher show — so the first screen someone

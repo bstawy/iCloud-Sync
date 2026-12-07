@@ -140,7 +140,7 @@ export function AccountCard({ current, onOpen, app }: { current: boolean; onOpen
   return (
     <div className={`account-card is-${state}`}>
       <span className="visually-hidden" role="status">{said}</span>
-      <button className="sidebar-account" aria-current={current} onClick={onOpen} title={notKept ? t("account.notKeptNotice") : `${full ?? status} · Skykeep`}>
+      <button className="sidebar-account" aria-current={current} onClick={onOpen} title={notKept ? t("account.notKeptNotice") : `${full ?? status} · iCloud Sync`}>
         <span className="account-ring" aria-hidden="true">
           <AccountAvatar account={account} />
         </span>
