@@ -231,7 +231,7 @@ pub fn check_dest(dest: &Path, data_dir: &Path, synced: &[PathBuf]) -> Result<Pa
     }
     let data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
     if real.starts_with(&data) {
-        return Err("That folder holds Skykeep’s own data. Choose another one.".into());
+        return Err("That folder holds iCloud Sync’s own data. Choose another one.".into());
     }
     for s in synced {
         let s = std::fs::canonicalize(s).unwrap_or_else(|_| s.clone());
@@ -715,7 +715,7 @@ pub fn run(
     let made = (|| {
         let mut summary = write_all(snap, src, &partial, now, cancel, tell)?;
         std::fs::remove_file(partial.join(MARKER))?;
-        let stem = format!("Skykeep Export {}", now.strftime("%Y-%m-%d %H.%M"));
+        let stem = format!("iCloud Sync Export {}", now.strftime("%Y-%m-%d %H.%M"));
         let mut n = 1;
         let fin = loop {
             let name = if n == 1 {
@@ -810,7 +810,7 @@ impl Readme {
             o.push_str(t);
             o.push('\n');
         };
-        l("Skykeep Export");
+        l("iCloud Sync Export");
         l("===============");
         l("");
         l(&format!(
@@ -841,7 +841,7 @@ impl Readme {
             n(s.events, "event", "events")
         ));
         l(&format!(
-            "iCloud Drive/   Listing.csv lists every file and folder Skykeep has seen; Files/ holds the {} downloaded to this computer.",
+            "iCloud Drive/   Listing.csv lists every file and folder iCloud Sync has seen; Files/ holds the {} downloaded to this computer.",
             n(s.drive_files, "file", "files")
         ));
         if snap.photos.is_some() {
@@ -855,7 +855,7 @@ impl Readme {
         l("");
         l("Good to know");
         l("------------");
-        l("- Repeating events are written as stored: each occurrence this computer holds is its own event, without the repeat rule. Occurrences outside the range Skykeep keeps are not in the file.");
+        l("- Repeating events are written as stored: each occurrence this computer holds is its own event, without the repeat rule. Occurrences outside the range iCloud Sync keeps are not in the file.");
         l("- In the .ics files times are in UTC, which every calendar app shows in your own time zone; all-day events and reminders are dates.");
         if self.notes_locked > 0 {
             l(&format!(
@@ -873,7 +873,7 @@ impl Readme {
         }
         if self.attachments_missing > 0 {
             l(&format!(
-                "- {} {} on this computer, so {} not included. Open those notes in Skykeep to download them.",
+                "- {} {} on this computer, so {} not included. Open those notes in iCloud Sync to download them.",
                 n(self.attachments_missing, "note attachment", "note attachments"),
                 was(self.attachments_missing),
                 if self.attachments_missing == 1 { "it is" } else { "they are" }
@@ -1439,7 +1439,7 @@ fn photos(
     summary.photos_missing = missing.len();
     if !missing.is_empty() {
         let mut text = String::from(
-            "These photos and videos weren't on this computer, so they aren't in this export.\nOpen them in Skykeep (or download them) and export again to include them.\n\n",
+            "These photos and videos weren't on this computer, so they aren't in this export.\nOpen them in iCloud Sync (or download them) and export again to include them.\n\n",
         );
         for m in &missing {
             text.push_str(m);
@@ -1903,7 +1903,7 @@ mod tests {
         let (root, s, _out) = export(dir.path(), &lib, false);
         assert_eq!(
             root.file_name().unwrap().to_string_lossy(),
-            "Skykeep Export 2026-10-21 10.30"
+            "iCloud Sync Export 2026-10-21 10.30"
         );
         assert_eq!(
             (s.notes, s.reminders, s.contacts, s.events, s.drive_files),
@@ -2084,7 +2084,7 @@ mod tests {
         .unwrap();
         assert!(out
             .path()
-            .join("Skykeep Export 2026-10-21 10.30 2")
+            .join("iCloud Sync Export 2026-10-21 10.30 2")
             .is_dir());
     }
 
@@ -2120,7 +2120,7 @@ mod tests {
         assert!(
             check_dest(&data.path().join("photos"), data.path(), &synced)
                 .unwrap_err()
-                .contains("Skykeep’s own data")
+                .contains("iCloud Sync’s own data")
         );
         assert!(check_dest(&drive.join("sub"), data.path(), &synced)
             .unwrap_err()

@@ -700,7 +700,7 @@ fn ready(folder: &Path, recorded: &[quince_core::backup::Copied]) -> Result<(), 
     }
     std::fs::write(
         &marker,
-        "Skykeep backs up iCloud to this folder. It copies here only while this file is here.\n",
+        "iCloud Sync backs up iCloud to this folder. It copies here only while this file is here.\n",
     )
     .map_err(|e| format!("The backup folder can't be written to: {e}"))
 }
@@ -1078,7 +1078,7 @@ fn disk_trouble(kind: std::io::ErrorKind, message: &str, folder: &Path) -> Strin
         ),
         std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem => {
             format!(
-                "Skykeep can't write to the backup folder: {}. Choose another folder.",
+                "iCloud Sync can't write to the backup folder: {}. Choose another folder.",
                 folder.display()
             )
         }

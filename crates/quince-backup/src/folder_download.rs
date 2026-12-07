@@ -525,7 +525,7 @@ fn disk_words(e: &std::io::Error) -> String {
     } else if e.raw_os_error().is_some_and(|c| TOO_LONG.contains(&c)) {
         "its path is too long for this computer".into()
     } else if e.kind() == std::io::ErrorKind::PermissionDenied {
-        "Skykeep isn\u{2019}t allowed to write there".into()
+        "iCloud Sync isn\u{2019}t allowed to write there".into()
     } else {
         e.to_string()
     }
