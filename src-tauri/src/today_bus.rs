@@ -91,7 +91,7 @@ impl From<Refusal> for fdo::Error {
 /// it names anything is the library's to say.
 fn id(raw: String) -> Result<String, Refusal> {
     if raw.is_empty() || raw.len() > LONGEST_ID || raw.chars().any(char::is_control) {
-        return Err(Refusal::Asked("That isn't an id Skykeep gives.".into()));
+        return Err(Refusal::Asked("That isn't an id iCloud Sync gives.".into()));
     }
     Ok(raw)
 }

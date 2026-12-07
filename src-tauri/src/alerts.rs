@@ -128,13 +128,13 @@ impl Sender {
     /// and the Start menu name the app.
     fn name(self) -> &'static str {
         match self {
-            Sender::Skykeep => "Skykeep",
-            Sender::Notes => "Skykeep Notes",
-            Sender::Reminders => "Skykeep Reminders",
-            Sender::Calendar => "Skykeep Calendar",
-            Sender::Contacts => "Skykeep Contacts",
-            Sender::Drive => "Skykeep Drive",
-            Sender::Photos => "Skykeep Photos",
+            Sender::Skykeep => "iCloud Sync",
+            Sender::Notes => "iCloud Notes",
+            Sender::Reminders => "iCloud Reminders",
+            Sender::Calendar => "iCloud Calendar",
+            Sender::Contacts => "iCloud Contacts",
+            Sender::Drive => "iCloud Drive",
+            Sender::Photos => "iCloud Photos",
             Sender::Send => "Send to iPhone",
         }
     }
@@ -451,7 +451,7 @@ pub fn offer_answers() {
         let key = format!(r"HKCU\Software\Classes\{SCHEME}");
         let command = format!("\"{}\" \"%1\"", exe.display());
         let done = [
-            crate::login::reg(&["add", &key, "/ve", "/d", "URL:Skykeep alert", "/f"]),
+            crate::login::reg(&["add", &key, "/ve", "/d", "URL:iCloud Sync alert", "/f"]),
             crate::login::reg(&["add", &key, "/v", "URL Protocol", "/d", "", "/f"]),
             crate::login::reg(&[
                 "add",
@@ -661,7 +661,7 @@ fn chime() -> crate::notices::Sound {
     // The alert never stands behind its sound, and the sound is waited for on a thread of its own:
     // left unwaited, every alert left a finished player behind as a zombie process.
     match std::process::Command::new("canberra-gtk-play")
-        .args(["--id", SOUND, "--description", "Skykeep alert"])
+        .args(["--id", SOUND, "--description", "iCloud Sync alert"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -1530,7 +1530,7 @@ mod tests {
             let entry = s.desktop_entry(id);
             if s == super::Sender::Skykeep {
                 assert_eq!(entry, id);
-                assert_eq!(s.name(), "Skykeep");
+                assert_eq!(s.name(), "iCloud Sync");
                 continue;
             }
             let file = format!(
@@ -1705,16 +1705,16 @@ mod tests {
         });
         words::set(words::Lang::En);
         let id = "io.github.yashwanthkamireddi.Skykeep";
-        let mut reminder = reminder_notice(id, None, "Skykeep test reminder", "Notes of it");
+        let mut reminder = reminder_notice(id, None, "iCloud Sync test reminder", "Notes of it");
         let mut event = event_notice(
             id,
             None,
-            "Skykeep test event",
+            "iCloud Sync test event",
             "In 15 minutes · 4:30 PM\nRoom 4",
         );
         if real {
             for n in [&mut reminder, &mut event] {
-                n.app_name = "Skykeep (test)";
+                n.app_name = "iCloud Sync (test)";
                 n.desktop_entry = None;
             }
         }
@@ -1738,7 +1738,7 @@ mod tests {
         let (app, summary, body, actions, hints, timeout) = &sent[0];
         assert_eq!(
             (app.as_str(), summary.as_str(), body.as_str()),
-            ("Skykeep Reminders", "Skykeep test reminder", "Notes of it")
+            ("iCloud Reminders", "iCloud Sync test reminder", "Notes of it")
         );
         assert_eq!(
             actions,
@@ -1772,7 +1772,7 @@ mod tests {
             .contains(&format!("{id}.Reminders")));
         assert_eq!(*timeout, 0, "kept until answered");
         let (app, _, body, actions, hints, timeout) = &sent[1];
-        assert_eq!(app, "Skykeep Calendar");
+        assert_eq!(app, "iCloud Calendar");
         assert!(body.ends_with("\nRoom 4"));
         assert_eq!(actions, &["default", "Open"]);
         assert!(hint(hints, "sound-name")

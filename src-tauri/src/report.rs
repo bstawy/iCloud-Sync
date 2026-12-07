@@ -28,7 +28,7 @@ const CRASHES: usize = 3;
 /// past about 2,000 (INTERNET_MAX_URL_LENGTH, 2,083) may never reach the browser, the form not
 /// opening at all — a summary of a hundred Chinese characters is past that, each one nine
 /// characters escaped. The zip carries everything; the address only fills the form in.
-const NEW_ISSUE: &str = "https://github.com/YashwanthKamireddi/Skykeep/issues/new";
+const NEW_ISSUE: &str = "https://github.com/bstawy/iCloud-Sync/issues/new";
 const URL_MOST: usize = 2_000;
 
 /// One file of the zip, as Review shows it.
@@ -367,7 +367,7 @@ fn path(word: &str) -> String {
                 || PLAIN_FOLDERS.contains(&bare)
                 || part.starts_with("quince")
                 || part.starts_with("skykeep")
-                || part.starts_with("Skykeep")
+                || part.starts_with("iCloud Sync")
                 || part.starts_with("lib") && part.contains(".so")
                 || part.ends_with(".dll")
                 || part.ends_with(".exe")
@@ -444,7 +444,7 @@ pub fn parts(
     let mut out = vec![Part {
         name: "report.txt".into(),
         text: scrub.text(&format!(
-            "Skykeep problem report\nPart of Skykeep: {}\nWhat happened: {}\n",
+            "iCloud Sync problem report\nPart of iCloud Sync: {}\nWhat happened: {}\n",
             words.area.trim(),
             words.summary.trim()
         )),
@@ -510,7 +510,7 @@ pub fn save(folder: &Path, version: &str, system: &str) -> Result<(Saved, String
         .ok_or("Review the report first.")?;
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let now = jiff::Zoned::now();
-    let name = format!("Skykeep report {}.zip", now.strftime("%Y-%m-%d %H.%M.%S"));
+    let name = format!("iCloud Sync report {}.zip", now.strftime("%Y-%m-%d %H.%M.%S"));
     let path = folder.join(&name);
     let files: Vec<(&str, &[u8])> = made
         .iter()
@@ -666,7 +666,7 @@ fn dos_time(at: &jiff::Zoned) -> (u16, u16) {
 
 /// The Skykeep folder in Downloads, where reports and a failed start's crash report go.
 pub fn folder(downloads: &Path) -> PathBuf {
-    downloads.join("Skykeep")
+    downloads.join("iCloud Sync")
 }
 
 #[cfg(test)]
@@ -810,7 +810,7 @@ mod tests {
                 "crash-3.txt"
             ]
         );
-        assert!(made[0].text.contains("Part of Skykeep: Notes"));
+        assert!(made[0].text.contains("Part of iCloud Sync: Notes"));
         assert!(!made[0].text.contains("alex@"), "{}", made[0].text);
         assert!(made[1].text.contains("Home ~"), "{}", made[1].text);
         let none = parts(&words, "", None, &[], &scrub());
@@ -861,7 +861,7 @@ mod tests {
             .in_tz("UTC")
             .unwrap();
         let files: [(&str, &[u8]); 3] = [
-            ("report.txt", b"Skykeep problem report\n"),
+            ("report.txt", b"iCloud Sync problem report\n"),
             ("diagnostics.log", &[b'x'; 50_000]),
             ("empty.txt", b""),
         ];
@@ -892,7 +892,7 @@ mod tests {
                 &words,
                 "System: Fedora Linux 43\nData: /home/alex/.local/share/io.github.yashwanthkamireddi.Skykeep",
                 Some("2026-12-03T21:00:00Z diagnostics on (recording for a report)\n"),
-                &["Skykeep crashed\nWhere: src-tauri/src/photos.rs:88".into()],
+                &["iCloud Sync crashed\nWhere: src-tauri/src/photos.rs:88".into()],
                 &scrub(),
             ),
         );
@@ -900,13 +900,13 @@ mod tests {
         // again: what Review showed is still there.
         let blocked = downloads.path().join("a file");
         std::fs::write(&blocked, "x").unwrap();
-        assert!(save(&blocked.join("Skykeep"), "0.1.58", "x").is_err());
+        assert!(save(&blocked.join("iCloud Sync"), "0.1.58", "x").is_err());
         let (saved, url) = save(&folder(downloads.path()), "0.1.58", "Fedora Linux 43").unwrap();
         assert!(
-            saved.file_name.starts_with("Skykeep report ") && saved.file_name.ends_with(".zip")
+            saved.file_name.starts_with("iCloud Sync report ") && saved.file_name.ends_with(".zip")
         );
         let path = std::path::Path::new(&saved.path);
-        assert_eq!(path.parent().unwrap(), downloads.path().join("Skykeep"));
+        assert_eq!(path.parent().unwrap(), downloads.path().join("iCloud Sync"));
         let back = unzip(&std::fs::read(path).unwrap());
         let names: Vec<&str> = back.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
@@ -930,7 +930,7 @@ mod tests {
         );
         // No partial file is left beside the zip.
         assert_eq!(
-            std::fs::read_dir(downloads.path().join("Skykeep"))
+            std::fs::read_dir(downloads.path().join("iCloud Sync"))
                 .unwrap()
                 .count(),
             1
@@ -944,7 +944,7 @@ mod tests {
             summary: "x".into(),
         };
         let report = format!(
-            "Skykeep problem report\nWhat happened: {}\n",
+            "iCloud Sync problem report\nWhat happened: {}\n",
             "a long story ".repeat(2000)
         );
         let url = issue_url(
@@ -952,13 +952,13 @@ mod tests {
             &report,
             "0.1.58",
             "Fedora Linux 43",
-            "Skykeep report 2026-12-03 21.07.30.zip",
+            "iCloud Sync report 2026-12-03 21.07.30.zip",
         );
         assert!(url.len() <= URL_MOST, "{}", url.len());
-        assert!(url.starts_with("https://github.com/YashwanthKamireddi/Skykeep/issues/new?template=bug_report.yml&title=iCloud%20Drive%3A%20a%20long"));
+        assert!(url.starts_with("https://github.com/bstawy/iCloud-Sync/issues/new?template=bug_report.yml&title=iCloud%20Drive%3A%20a%20long"));
         assert!(url.contains("&version=0.1.58&"));
         assert!(url.contains("&system=Fedora%20Linux%2043&"));
-        assert!(url.contains("&log=The%20attached%20Skykeep%20report"));
+        assert!(url.contains("&log=The%20attached%20iCloud%20Sync%20report"));
         let short = issue_url(
             &words,
             "What happened: It hangs & stops\n",

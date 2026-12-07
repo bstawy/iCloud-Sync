@@ -151,7 +151,7 @@ fn give_up(app: &AppHandle, label: &str) {
     let Some(window) = app.get_webview_window(label) else {
         return;
     };
-    let name = window.title().unwrap_or_else(|_| "Skykeep".into());
+    let name = window.title().unwrap_or_else(|_| "iCloud Sync".into());
     let text = format!(
         "{name} stopped working several times in a row, so its window was closed. \
          Skykeep is still running, and everything you saved is kept. \

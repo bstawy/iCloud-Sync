@@ -366,7 +366,7 @@ async fn pass_and_record(app: &AppHandle, a: &DavAccount) -> Result<(), String> 
         .await
         .unwrap_or_else(|| {
             Err(Error::Refused(
-                "Skykeep couldn’t read something in this calendar. It tries again at the next check."
+                "iCloud Sync couldn’t read something in this calendar. It tries again at the next check."
                     .into(),
             ))
         });
@@ -516,7 +516,7 @@ async fn send_change(
         "save" => send_save(library, remote, account, p).await,
         "delete" => send_delete(library, remote, account, p).await,
         other => Err(Error::Refused(format!(
-            "Skykeep does not know how to send “{other}”."
+            "iCloud Sync does not know how to send “{other}”."
         ))),
     }
 }
@@ -860,7 +860,7 @@ async fn keep_account(
     tokio::task::block_in_place(|| {
         store(app).and_then(|s| {
             s.set_account_secret(&id, password).map_err(|_| {
-                "Skykeep couldn’t keep the password in your system keyring. Check that it is running and unlocked."
+                "iCloud Sync couldn’t keep the password in your system keyring. Check that it is running and unlocked."
                     .to_string()
             })
         })
@@ -915,7 +915,7 @@ fn open_in_browser(app: &AppHandle, url: &str) -> UiResult<()> {
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|_| "Skykeep couldn’t open your browser.".to_string())
+        .map_err(|_| "iCloud Sync couldn’t open your browser.".to_string())
 }
 
 /// Start signing in to a Nextcloud: its page opens in the browser, where the person approves
@@ -1431,7 +1431,7 @@ mod tests {
         assert!(text.contains("LOCATION:Cafe"), "mine stands: {text}");
         assert!(
             text.contains("X-KEEP:yes"),
-            "what Skykeep has no field for stands: {text}"
+            "what iCloud Sync has no field for stands: {text}"
         );
         assert_eq!(
             w.library.lock().await.event(&guid).unwrap().unwrap().title,

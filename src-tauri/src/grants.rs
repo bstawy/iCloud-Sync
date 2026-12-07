@@ -25,7 +25,7 @@ use tauri_plugin_dialog::DialogExt;
 /// How long a choice stays good for.
 pub const LASTS: Duration = Duration::from_secs(10 * 60);
 
-const REFUSED: &str = "Skykeep only opens or saves files you choose. Choose the file again.";
+const REFUSED: &str = "iCloud Sync only opens or saves files you choose. Choose the file again.";
 
 #[derive(Default)]
 struct Registry {

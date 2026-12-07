@@ -44,7 +44,7 @@ impl Event {
             "Windows Error Reporting"
         };
         format!(
-            "Skykeep ended without a panic report; Windows recorded it\nSource: {what} (event {id})\n\
+            "iCloud Sync ended without a panic report; Windows recorded it\nSource: {what} (event {id})\n\
              When: {time}\nProgram: {program}\nFaulting module: {module}\nException code: {exception}\n\
              Fault offset: {offset}\n",
             id = self.id,
@@ -54,7 +54,7 @@ impl Event {
             exception = or_unknown(&self.exception),
             offset = or_unknown(&self.offset),
         ) + if self.program.eq_ignore_ascii_case("msedgewebview2.exe") {
-            "\nWebView2 draws other apps' windows too: this crash, during Skykeep's run, may be \
+            "\nWebView2 draws other apps' windows too: this crash, during iCloud Sync's run, may be \
              another app's.\n"
         } else {
             ""
@@ -411,7 +411,7 @@ mod tests {
     fn the_application_log_is_read_through_the_event_log_api() {
         let found = recent();
         println!(
-            "Skykeep's crash events in the last two days: {}",
+            "iCloud Sync's crash events in the last two days: {}",
             found.len()
         );
         assert!(found

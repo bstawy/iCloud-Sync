@@ -467,7 +467,7 @@ fn start(app: &AppHandle, which: Which, at: &std::path::Path) -> Result<(), Stri
     }
     if let Some(kind) = sandbox() {
         return Err(format!(
-            "The folders aren’t part of the {kind} version of Skykeep."
+            "The folders aren’t part of the {kind} version of iCloud Sync."
         ));
     }
     if !std::path::Path::new("/dev/fuse").exists() {

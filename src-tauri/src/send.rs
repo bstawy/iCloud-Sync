@@ -92,7 +92,7 @@ pub fn send(app: &AppHandle, paths: Vec<PathBuf>) {
                 &app,
                 crate::alerts::Sender::Send,
                 "Sign in to send to your iPhone",
-                "Open Skykeep and sign in with your Apple Account, then send it again.",
+                "Open iCloud Sync and sign in with your Apple Account, then send it again.",
             );
             crate::show_window(&app);
             return;
@@ -617,7 +617,7 @@ fn make_send_to() -> windows::core::Result<()> {
             link.SetArguments(&HSTRING::from(ASK))?;
             link.SetIconLocation(&HSTRING::from(icon.as_os_str()), 0)?;
             link.SetDescription(&HSTRING::from(
-                "Send to your iPhone through iCloud, with Skykeep",
+                "Send to your iPhone through iCloud, with iCloud Sync",
             ))?;
             file.Save(&at, true)
         })();

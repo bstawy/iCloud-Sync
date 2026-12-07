@@ -211,7 +211,7 @@ pub fn name_window(window: &tauri::WebviewWindow, key: &str) {
         ),
         (
             PKEY_AppUserModel_RelaunchDisplayNameResource,
-            format!("Skykeep {name}"),
+            format!("iCloud {name}"),
         ),
         (PKEY_AppUserModel_RelaunchIconResource, format!("{exe},0")),
         // The ID last: with it, the relaunch properties above are read.

@@ -683,7 +683,7 @@ async fn diagnostics_save(app: tauri::AppHandle, data: State<'_, Data>) -> UiRes
         .await
         .map_err(|e| e.to_string())?;
     let path = dir.join(format!(
-        "Skykeep diagnostics {}.txt",
+        "iCloud Sync diagnostics {}.txt",
         jiff::Zoned::now().strftime("%Y-%m-%d %H.%M")
     ));
     tokio::fs::write(&path, out)
@@ -715,7 +715,7 @@ async fn diagnostic_text(app: &tauri::AppHandle, data: &Data, crashes: bool) -> 
     };
     let mut out = String::new();
     use std::fmt::Write as _;
-    let _ = writeln!(out, "Skykeep diagnostic report");
+    let _ = writeln!(out, "iCloud Sync diagnostic report");
     for (label, value) in system::facts(app).await {
         let _ = writeln!(out, "{label}: {value}");
     }
@@ -873,7 +873,7 @@ async fn note_attachment_open(
     timing::mark("attachment asked");
     let folder: String = id.chars().filter(char::is_ascii_alphanumeric).collect();
     if folder.is_empty() {
-        return Err("That attachment is not one Skykeep knows.".into());
+        return Err("That attachment is not one iCloud Sync knows.".into());
     }
     let dir = state_dir(&app).join("note-files").join(&folder);
     if let Some(path) = saved_attachment(&dir).await {
@@ -1218,10 +1218,10 @@ fn cannot_start(dir: &std::path::Path, why: &str) -> ! {
         "{why}\n\nNothing in it has been changed or removed. Your library is in:\n{}",
         dir.display()
     );
-    eprintln!("Skykeep couldn’t start: {text}");
+    eprintln!("iCloud Sync couldn’t start: {text}");
     let _ = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("Skykeep couldn’t open your library")
+        .set_title("iCloud Sync couldn’t open your library")
         .set_description(&text)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();
@@ -1322,21 +1322,21 @@ fn library_problem(e: &quince_core::Error) -> String {
 /// [`library_problem`] for the folder itself.
 fn folder_problem(e: &std::io::Error) -> String {
     quince_core::io_trouble(e).map_or_else(
-        || format!("Skykeep’s folder couldn’t be used: {e}"),
+        || format!("iCloud Sync’s folder couldn’t be used: {e}"),
         trouble_words,
     )
 }
 
 fn trouble_words(t: quince_core::Trouble) -> String {
     match t {
-        quince_core::Trouble::Full => "The disk is full. Free some space, then open Skykeep again.",
+        quince_core::Trouble::Full => "The disk is full. Free some space, then open iCloud Sync again.",
         quince_core::Trouble::ReadOnly => {
-            "Skykeep can’t write to its folder. Check that the folder below, and the disk it is \
-             on, can be written to, then open Skykeep again."
+            "iCloud Sync can’t write to its folder. Check that the folder below, and the disk it is \
+             on, can be written to, then open iCloud Sync again."
         }
         quince_core::Trouble::Busy => {
-            "Another program is holding the library — most likely another Skykeep still \
-             closing. Wait a moment, then open Skykeep again."
+            "Another program is holding the library — most likely another iCloud Sync still \
+             closing. Wait a moment, then open iCloud Sync again."
         }
     }
     .to_string()
@@ -3012,7 +3012,7 @@ async fn fetch_subscription(url: &str) -> UiResult<(String, feeds::Feed)> {
         feeds::parse(&text, &here)
     });
     let feed = read
-        .ok_or("Skykeep couldn’t read this calendar’s file. It tries again at the next refresh.")?
+        .ok_or("iCloud Sync couldn’t read this calendar’s file. It tries again at the next refresh.")?
         .map_err(|e| e.to_string())?;
     Ok((text, feed))
 }
@@ -4271,7 +4271,7 @@ async fn note_runs(guid: String, data: State<'_, Data>) -> UiResult<serde_json::
 const TABLE_CELL_WRITES: bool = true;
 const TABLE_LINE_WRITES: bool = false;
 const TABLE_WRITES_OFF: &str =
-    "Tables are read-only in Skykeep for now: edits made here didn’t merge cleanly on iPhone yet.";
+    "Tables are read-only in iCloud Sync for now: edits made here didn’t merge cleanly on iPhone yet.";
 
 /// Add an empty row to a Notes table at `at` (0 is the top), as Notes does, and keep the
 /// table as Apple now holds it.
@@ -4405,7 +4405,7 @@ async fn note_save(
     }
     if !note.editable {
         return Err(
-            "This note holds formatting Skykeep can't rewrite safely, so it stays read-only."
+            "This note holds formatting iCloud Sync can't rewrite safely, so it stays read-only."
                 .into(),
         );
     }
@@ -7461,7 +7461,7 @@ mod linux_tray {
             "skykeep".into()
         }
         fn title(&self) -> String {
-            "Skykeep".into()
+            "iCloud Sync".into()
         }
         fn icon_name(&self) -> String {
             self.theme
@@ -7476,7 +7476,7 @@ mod linux_tray {
         }
         fn tool_tip(&self) -> ksni::ToolTip {
             ksni::ToolTip {
-                title: "Skykeep".into(),
+                title: "iCloud Sync".into(),
                 ..Default::default()
             }
         }
@@ -7758,7 +7758,7 @@ async fn refresh_tray(app: &tauri::AppHandle) {
 #[tauri::command]
 async fn language_set(lang: String, app: tauri::AppHandle, data: State<'_, Data>) -> UiResult<()> {
     let Some(chosen) = words::Lang::of(&lang) else {
-        return Err(format!("Skykeep doesn't speak {lang}."));
+        return Err(format!("iCloud Sync doesn't speak {lang}."));
     };
     let before = words::now();
     data.0
@@ -7780,7 +7780,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("quince")
-        .tooltip("Skykeep")
+        .tooltip("iCloud Sync")
         .menu(&menu)
         // A click opens the window, as a tray icon does on Windows (and in most Linux panels);
         // the menu is the right click's. A Mac menu-bar extra opens its menu on any click.
@@ -8158,7 +8158,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     {
         glib::set_prgname(Some(context.config().identifier.as_str()));
-        glib::set_application_name("Skykeep");
+        glib::set_application_name("iCloud Sync");
     }
     tauri::Builder::default()
         // One Quince at a time: opening it again brings back the one already running, which
@@ -8525,7 +8525,7 @@ fn main() {
                     let _ = HELD.set(lock);
                 }
                 Ok(None) => {
-                    eprintln!("Skykeep is already running.");
+                    eprintln!("iCloud Sync is already running.");
                     std::process::exit(0);
                 }
                 // Neither a lock nor its stand-in: never run beside another unseen.
@@ -9816,7 +9816,7 @@ mod start_tests {
             found: 99,
             known: 48,
         };
-        assert!(library_problem(&newer).contains("newer version of Skykeep"));
+        assert!(library_problem(&newer).contains("newer version of iCloud Sync"));
     }
 
     /// A picture is written whole or not at all, and a contact keeps only its newest.

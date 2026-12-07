@@ -189,13 +189,13 @@ words! {
     CONTACTS = ["Contacts", "Kontakte", "通讯录", "Kontak", "Contacts", "聯絡人"];
     DRIVE = ["Drive", "Drive", "云盘", "Drive", "Drive", "雲碟"];
     PHOTOS = ["Photos", "Fotos", "照片", "Foto", "Photos", "照片"];
-    OPEN_SKYKEEP = ["Open Skykeep", "Skykeep öffnen", "打开 Skykeep", "Buka Skykeep", "Ouvrir Skykeep", "打開 Skykeep"];
-    QUIT_SKYKEEP = ["Quit Skykeep", "Skykeep beenden", "退出 Skykeep", "Keluar dari Skykeep", "Quitter Skykeep", "結束 Skykeep"];
+    OPEN_SKYKEEP = ["Open iCloud Sync", "iCloud Sync öffnen", "打开 iCloud Sync", "Buka iCloud Sync", "Ouvrir iCloud Sync", "打開 iCloud Sync"];
+    QUIT_SKYKEEP = ["Quit iCloud Sync", "iCloud Sync beenden", "退出 iCloud Sync", "Keluar dari iCloud Sync", "Quitter iCloud Sync", "結束 iCloud Sync"];
     STILL_HERE = ["Your copy on this computer is still here.", "Deine Kopie auf diesem Computer bleibt erhalten.", "此电脑上的副本仍然保留。", "Salinan Anda di komputer ini masih ada.", "Votre copie sur cet ordinateur est toujours là.", "此電腦上的副本仍然保留。"];
     SIGN_IN_AGAIN = ["Sign in again to keep syncing", "Erneut anmelden, um weiter zu synchronisieren", "重新登录以继续同步", "Masuk lagi agar tetap sinkron", "Reconnectez-vous pour continuer la synchronisation", "重新登入以繼續同步"];
-    GET_A_CODE = ["Open Skykeep to get a code from Apple.", "Öffne Skykeep, um einen Code von Apple zu erhalten.", "打开 Skykeep 以获取 Apple 发送的验证码。", "Buka Skykeep untuk mendapatkan kode dari Apple.", "Ouvrez Skykeep pour obtenir un code d’Apple.", "打開 Skykeep 以取得 Apple 傳送的驗證碼。"];
+    GET_A_CODE = ["Open iCloud Sync to get a code from Apple.", "Öffne iCloud Sync, um einen Code von Apple zu erhalten.", "打开 iCloud Sync 以获取 Apple 发送的验证码。", "Buka iCloud Sync untuk mendapatkan kode dari Apple.", "Ouvrez iCloud Sync pour obtenir un code d’Apple.", "打開 iCloud Sync 以取得 Apple 傳送的驗證碼。"];
     SIGN_IN_TO_KEEP = ["Sign in to keep iCloud up to date", "Anmelden, um iCloud aktuell zu halten", "登录以保持 iCloud 为最新", "Masuk agar iCloud tetap terbaru", "Connectez-vous pour garder iCloud à jour", "登入以保持 iCloud 為最新"];
-    SIGNED_OUT = ["Apple signed Skykeep out.", "Apple hat Skykeep abgemeldet.", "Apple 已将 Skykeep 退出登录。", "Apple mengeluarkan Skykeep.", "Apple a déconnecté Skykeep.", "Apple 已將 Skykeep 登出。"];
+    SIGNED_OUT = ["Apple signed iCloud Sync out.", "Apple hat iCloud Sync abgemeldet.", "Apple 已将 iCloud Sync 退出登录。", "Apple mengeluarkan iCloud Sync.", "Apple a déconnecté iCloud Sync.", "Apple 已將 iCloud Sync 登出。"];
     AGREE_TERMS = ["Agree to Apple's new iCloud terms", "Den neuen iCloud-Bedingungen von Apple zustimmen", "同意 Apple 的新 iCloud 条款", "Setujui ketentuan iCloud baru dari Apple", "Acceptez les nouvelles conditions d’iCloud d’Apple", "同意 Apple 的新 iCloud 條款"];
     AGREE_AT_ICLOUD = ["Sign in at icloud.com and agree to them.", "Melde dich bei icloud.com an und stimme ihnen zu.", "登录 icloud.com 并同意这些条款。", "Masuk di icloud.com dan setujui ketentuannya.", "Connectez-vous sur icloud.com et acceptez-les.", "登入 icloud.com 並同意這些條款。"];
     FINISH_SETUP = ["Finish setting up iCloud", "iCloud fertig einrichten", "完成 iCloud 设置", "Selesaikan penyiapan iCloud", "Terminez la configuration d’iCloud", "完成 iCloud 設定"];

@@ -127,7 +127,7 @@ pub async fn photos_unlock_hidden_hello(
         let _ = &window;
         0
     };
-    let outcome = crate::hello::verify(hwnd, "Unlock the Hidden album in Skykeep".into()).await;
+    let outcome = crate::hello::verify(hwnd, "Unlock the Hidden album in iCloud Sync".into()).await;
     if outcome == crate::hello::Hello::Verified {
         *HIDDEN_TRIES
             .lock()

@@ -150,7 +150,7 @@ pub fn start(dir: &Path) {
     lock().path = Some(path.clone());
     if asked() {
         turn_on(By::Environment);
-        eprintln!("Skykeep diagnostics: {}", path.display());
+        eprintln!("iCloud Sync diagnostics: {}", path.display());
     }
 }
 
@@ -208,7 +208,7 @@ fn turn_on(by: By) -> Status {
             _ => "SKYKEEP_LOG",
         };
         let text = format!(
-            "diagnostics on ({why}): Skykeep {} on {} {}",
+            "diagnostics on ({why}): iCloud Sync {} on {} {}",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH

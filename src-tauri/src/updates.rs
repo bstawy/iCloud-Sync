@@ -199,7 +199,7 @@ pub fn is_signature(e: &Error) -> bool {
 /// person can act on.
 pub fn problem(stage: Stage, e: &Error) -> String {
     if is_signature(e) {
-        return "The download didn't match Skykeep's signature, so it wasn't installed. \
+        return "The download didn't match iCloud Sync's signature, so it wasn't installed. \
                 Your current version is unchanged."
             .into();
     }
@@ -216,7 +216,7 @@ pub fn problem(stage: Stage, e: &Error) -> String {
             "The download didn't finish. Nothing was changed, so you can try again.".into()
         }
         (Stage::Install, Error::PreviousAppNotRestored(_)) => {
-            "The update couldn't be installed. Download Skykeep again from its releases page."
+            "The update couldn't be installed. Download iCloud Sync again from its releases page."
                 .into()
         }
         (Stage::Install, _) => {
@@ -526,7 +526,7 @@ async fn check(app: &AppHandle, asked: bool) -> bool {
                 // Its download failed its signature this run: not offered again.
                 i.phase = if asked {
                     i.problem = Some(format!(
-                        "Skykeep {} didn't match its signature, so it won't be installed.",
+                        "iCloud Sync {} didn't match its signature, so it won't be installed.",
                         update.version
                     ));
                     Phase::Failed { notice: false }
@@ -999,7 +999,7 @@ pub async fn update_later(app: AppHandle) -> Result<(), String> {
     let updates = app.state::<Updates>();
     let mut i = updates.lock();
     if i.phase == Phase::Installing {
-        return Err("Skykeep is installing the update now.".into());
+        return Err("iCloud Sync is installing the update now.".into());
     }
     i.attempt += 1;
     i.put_off = i.update.as_ref().map(|u| u.version.clone());
@@ -1051,7 +1051,7 @@ fn refuse_unless_here(app: &AppHandle) -> Result<(), String> {
             Err("This is a development build, so it doesn't update itself.".into())
         }
         Install::Manual => Err(
-            "This copy wasn't installed by Skykeep's installer, so it doesn't update itself."
+            "This copy wasn't installed by iCloud Sync's installer, so it doesn't update itself."
                 .into(),
         ),
     }

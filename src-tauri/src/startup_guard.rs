@@ -19,7 +19,7 @@
 const BOOTSTRAPPER: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
 #[cfg(windows)]
-const TITLE: &str = "Skykeep";
+const TITLE: &str = "iCloud Sync";
 
 /// Before Tauri starts: WebView2 there and usable, or the person offered its repair. Returns
 /// only when Skykeep may go on; otherwise this launch ends here, by the person's choice, or
@@ -30,9 +30,9 @@ pub fn ensure_webview() {
         return;
     }
     let asked = ask(
-        "Skykeep needs Microsoft Edge WebView2 to show its windows, and it isn't working on \
+        "iCloud Sync needs Microsoft Edge WebView2 to show its windows, and it isn't working on \
          this PC. It may be missing or damaged, even if Windows lists it as installed.\n\n\
-         Repair it now? Microsoft's installer will download and run, and Skykeep will open \
+         Repair it now? Microsoft's installer will download and run, and iCloud Sync will open \
          when it's done.",
     );
     if !asked {
@@ -47,7 +47,7 @@ pub fn ensure_webview() {
             tell(&format!(
                 "WebView2 couldn't be repaired: {why}.\n\nYou can install it yourself from \
                  developer.microsoft.com/microsoft-edge/webview2 (Evergreen Standalone \
-                 Installer, x64), then open Skykeep again."
+                 Installer, x64), then open iCloud Sync again."
             ));
             std::process::exit(1);
         }
@@ -60,8 +60,8 @@ pub fn ensure_webview() {}
 /// Skykeep could not start at all: said, never a silent exit.
 pub fn failed(error: &dyn std::fmt::Display) -> ! {
     let message = format!(
-        "Skykeep couldn't start: {error}\n\nPlease restart your computer and try again. If it \
-         keeps happening, report it at github.com/YashwanthKamireddi/Skykeep/issues with this \
+        "iCloud Sync couldn't start: {error}\n\nPlease restart your computer and try again. If it \
+         keeps happening, report it at github.com/bstawy/iCloud-Sync/issues with this \
          message."
     );
     #[cfg(windows)]
@@ -84,12 +84,12 @@ pub fn crashed(message: &str) {
 pub fn no_window(error: &dyn std::fmt::Display) {
     #[cfg(windows)]
     tell(&format!(
-        "Skykeep couldn't open its window: {error}\n\nIf this keeps happening, repair Microsoft \
+        "iCloud Sync couldn't open its window: {error}\n\nIf this keeps happening, repair Microsoft \
          Edge WebView2 (Settings, Apps, Installed apps, Microsoft Edge WebView2 Runtime, \
-         Modify) and open Skykeep again."
+         Modify) and open iCloud Sync again."
     ));
     #[cfg(not(windows))]
-    eprintln!("Skykeep couldn't open its window: {error}");
+    eprintln!("iCloud Sync couldn't open its window: {error}");
 }
 
 #[cfg(windows)]
@@ -167,7 +167,7 @@ fn repair() -> Result<(), String> {
 #[cfg(windows)]
 fn restart() -> ! {
     if crate::package::packaged() {
-        tell_info("WebView2 is repaired. Open Skykeep again from Start.");
+        tell_info("WebView2 is repaired. Open iCloud Sync again from Start.");
         std::process::exit(0);
     }
     if let Ok(exe) = std::env::current_exe() {

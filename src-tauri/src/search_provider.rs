@@ -79,7 +79,7 @@ impl Hit {
     pub fn app_name(&self) -> &'static str {
         APPS.iter()
             .find(|(k, _)| *k == self.screen)
-            .map_or("Skykeep", |(_, n)| *n)
+            .map_or("iCloud Sync", |(_, n)| *n)
     }
 
     /// The app's own icon name (`<id>.Notes`), as its launcher entry and window are named.

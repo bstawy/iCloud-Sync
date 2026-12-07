@@ -51,7 +51,7 @@ const STARTS: &str = "starts";
 const UP_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// The folder in Downloads a report of a Skykeep that won't open goes to.
-const DOWNLOADS_FOLDER: &str = "Skykeep";
+const DOWNLOADS_FOLDER: &str = "iCloud Sync";
 
 /// Written as a run starts (the start's time, in seconds), removed as it quits (`ended`): found
 /// by the next start, the run before ended without quitting: a crash beyond the panic hook, in
@@ -249,7 +249,7 @@ fn message(payload: &(dyn std::any::Any + Send)) -> String {
 
 fn report(thread: &str, message: &str, place: &str) -> String {
     format!(
-        "Skykeep {version} crashed\nSystem: {os} {arch}\nWhen: {when}\nThread: {thread}\n\
+        "iCloud Sync {version} crashed\nSystem: {os} {arch}\nWhen: {when}\nThread: {thread}\n\
          Where: {place}\nWhat: {message}\n\nBacktrace:\n{trace}\n",
         version = env!("CARGO_PKG_VERSION"),
         os = std::env::consts::OS,
@@ -300,7 +300,7 @@ fn save_to_downloads(text: &str) -> Option<PathBuf> {
     std::fs::create_dir_all(&dir).ok()?;
     let at = jiff::Timestamp::now();
     let path = dir.join(format!(
-        "Skykeep crash {}.txt",
+        "iCloud Sync crash {}.txt",
         at.strftime("%Y-%m-%d %H.%M.%S")
     ));
     let user = std::env::var("USERNAME")
@@ -325,8 +325,8 @@ fn for_downloads(text: &str, home: Option<&Path>, user: Option<&str>) -> String 
         out = out.replace(user, "<user>");
     }
     format!(
-        "Skykeep couldn't start. Attach this file to a bug report at \
-         github.com/YashwanthKamireddi/Skykeep/issues; read it first and remove anything you'd \
+        "iCloud Sync couldn't start. Attach this file to a bug report at \
+         github.com/bstawy/iCloud-Sync/issues; read it first and remove anything you'd \
          rather not share.\n\n{out}"
     )
 }
@@ -384,8 +384,8 @@ fn startup_guard_said(message: &str, place: &str, saved: Option<&Path>) {
         |p| format!("A report was saved to:\n{}", p.display()),
     );
     crate::startup_guard::crashed(&format!(
-        "Skykeep couldn't start: {message} ({place})\n\n{report}\n\nPlease attach it to a report \
-         at github.com/YashwanthKamireddi/Skykeep/issues."
+        "iCloud Sync couldn't start: {message} ({place})\n\n{report}\n\nPlease attach it to a report \
+         at github.com/bstawy/iCloud-Sync/issues."
     ));
 }
 
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn a_report_names_the_version_the_thread_the_place_and_the_message() {
         let r = report("main", "boom", "src/main.rs:7");
-        assert!(r.starts_with(&format!("Skykeep {} crashed", env!("CARGO_PKG_VERSION"))));
+        assert!(r.starts_with(&format!("iCloud Sync {} crashed", env!("CARGO_PKG_VERSION"))));
         assert!(r.contains("Thread: main\n"));
         assert!(r.contains("Where: src/main.rs:7\n"));
         assert!(r.contains("What: boom\n"));
@@ -444,9 +444,9 @@ mod tests {
 
     #[test]
     fn the_downloads_copy_leaves_out_the_home_folder_and_the_user() {
-        let text = "Skykeep 0.1.58 crashed\nWhat: no library at /home/alex/.local/share/x\nThread: alex-worker";
+        let text = "iCloud Sync 0.1.58 crashed\nWhat: no library at /home/alex/.local/share/x\nThread: alex-worker";
         let out = for_downloads(text, Some(Path::new("/home/alex")), Some("alex"));
-        assert!(out.starts_with("Skykeep couldn't start. Attach this file"));
+        assert!(out.starts_with("iCloud Sync couldn't start. Attach this file"));
         assert!(
             out.contains("What: no library at ~/.local/share/x"),
             "{out}"

@@ -231,7 +231,7 @@ impl Startup {
             Self::Enabled => (true, None),
             Self::DisabledByUser => (
                 false,
-                Some("Turned off in Task Manager. To open Skykeep at login, turn it on in Task Manager’s Startup apps."),
+                Some("Turned off in Task Manager. To open iCloud Sync at login, turn it on in Task Manager’s Startup apps."),
             ),
             Self::DisabledByPolicy => (false, Some("Turned off by your organization.")),
             Self::EnabledByPolicy => (true, Some("Turned on by your organization.")),
@@ -304,7 +304,7 @@ fn quoted(path: &str) -> String {
 #[cfg(not(windows))]
 fn desktop_file(command: &str, icon: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Skykeep\nComment=Keeps iCloud in sync in the background\nExec={command}\nIcon={icon}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=iCloud Sync\nComment=Keeps iCloud in sync in the background\nExec={command}\nIcon={icon}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
     )
 }
 
@@ -349,7 +349,7 @@ fn honoured() -> bool {
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const RUN_VALUE: &str = "Skykeep";
+const RUN_VALUE: &str = "iCloud Sync";
 
 /// Windows' own `reg` tool, with no window flashing up.
 #[cfg(windows)]
@@ -506,7 +506,7 @@ pub async fn login_item_status(app: AppHandle) -> Result<LoginItem, String> {
 #[tauri::command]
 pub async fn login_item_set(on: bool, app: AppHandle) -> Result<LoginItem, String> {
     if in_flatpak() {
-        return Err("Add Skykeep to your desktop’s startup apps to open it at login.".into());
+        return Err("Add iCloud Sync to your desktop’s startup apps to open it at login.".into());
     }
     let path = entry(&app).ok_or("There is no configuration folder to keep it in.")?;
     if on {

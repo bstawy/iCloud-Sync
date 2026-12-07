@@ -754,7 +754,7 @@ pub fn parse_calendar(
             "VTODO" => {
                 refused.push(Refused {
                     title: shown(),
-                    reason: "It’s a to-do, not an event. Skykeep imports events.".into(),
+                    reason: "It’s a to-do, not an event. iCloud Sync imports events.".into(),
                 });
                 continue;
             }
@@ -887,13 +887,13 @@ fn event_of(
 fn repeat_of(c: &Component, start: &When, here: &TimeZone) -> Result<Option<EventRepeat>, String> {
     let rules: Vec<&Property> = c.all("RRULE").collect();
     if c.get("RDATE").is_some() || rules.len() > 1 {
-        return Err("It repeats on extra dates, which Skykeep can’t set up.".into());
+        return Err("It repeats on extra dates, which iCloud Sync can’t set up.".into());
     }
     let Some(rule) = rules.first() else {
         return Ok(None);
     };
     if c.get("EXDATE").is_some() {
-        return Err("Its repeat skips some dates, which Skykeep can’t set up.".into());
+        return Err("Its repeat skips some dates, which iCloud Sync can’t set up.".into());
     }
     let zone = match start {
         When::Zoned(_, tz, _) => tz.clone(),

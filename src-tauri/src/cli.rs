@@ -45,7 +45,7 @@ pub fn answer(args: &[String]) -> Option<i32> {
     let asked = args.get(1).filter(|a| is_read(a))?;
     let Some(dir) = library_dir() else {
         eprintln!(
-            "skykeep: Skykeep has no library on this computer yet. Open it and sign in first."
+            "skykeep: iCloud Sync has no library on this computer yet. Open it and sign in first."
         );
         return Some(NO_LIBRARY);
     };

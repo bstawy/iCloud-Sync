@@ -344,7 +344,7 @@ async fn gtk_dark(app: &tauri::AppHandle) -> bool {
 #[tauri::command]
 pub fn window_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
     if !zoom_allowed(scale) {
-        return Err(format!("{scale} isn't a zoom Skykeep uses"));
+        return Err(format!("{scale} isn't a zoom iCloud Sync uses"));
     }
     window.set_zoom(scale).map_err(|e| e.to_string())
 }

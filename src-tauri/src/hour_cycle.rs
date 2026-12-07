@@ -74,7 +74,7 @@ pub async fn time_format_set(
     data: tauri::State<'_, crate::Data>,
 ) -> Result<(), String> {
     if !matches!(choice.as_str(), "auto" | "12" | "24") {
-        return Err(format!("{choice} isn't a time format Skykeep has."));
+        return Err(format!("{choice} isn't a time format iCloud Sync has."));
     }
     let next = chosen_of(Some(&choice));
     let same = CHOSEN.lock().map(|c| *c == next).unwrap_or(false);

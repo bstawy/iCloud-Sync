@@ -14,7 +14,7 @@ use tauri::AppHandle;
 pub async fn facts(app: &AppHandle) -> Vec<(&'static str, String)> {
     let mut out = vec![
         (
-            "Skykeep",
+            "iCloud Sync",
             format!(
                 "{} ({})",
                 app.package_info().version,

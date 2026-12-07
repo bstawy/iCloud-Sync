@@ -41,7 +41,7 @@ impl Dump {
         let when = jiff::Timestamp::from_microsecond(i64::try_from(self.usec).unwrap_or(0))
             .map_or_else(|_| "unknown".into(), |t| t.to_string());
         format!(
-            "Skykeep ended without a panic report; systemd-coredump recorded it\nWhen: {when}\n\
+            "iCloud Sync ended without a panic report; systemd-coredump recorded it\nWhen: {when}\n\
              Program: {}\nSignal: {}\n\nStack trace of the thread that crashed:\n{}\n",
             self.exe,
             self.signal,
