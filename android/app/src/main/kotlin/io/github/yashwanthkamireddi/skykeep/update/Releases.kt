@@ -83,6 +83,19 @@ fun releaseOf(tag: String, assets: List<Asset>): Release? {
 }
 
 /**
+ * Whether the APK's versionName is the release's version: the numbers must match.
+ * The release's version may carry a prerelease marker (the fork's "-icloud.N"),
+ * which the APK's versionName never has — the build writes the plain number from
+ * the tag. Compared without the marker, so 0.1.62 is the download of
+ * v0.1.62-icloud.1, and anything else is not.
+ */
+fun isReleaseVersion(apkVersionName: String?, release: Release): Boolean {
+  val apk = Version.parse(apkVersionName) ?: return false
+  val plain = { v: Version -> Version(v.numbers, emptyList()) }
+  return plain(apk).compareTo(plain(release.version)) == 0
+}
+
+/**
  * The SHA-256 the checksum list gives for the file `name`, in lowercase hex, or null when the list
  * doesn't name it. sha256sum writes "<hash>  <name>" (or "<hash> *<name>" in binary mode). When
  * GitHub also gives its own digest of the file, the two must agree, or the release is not

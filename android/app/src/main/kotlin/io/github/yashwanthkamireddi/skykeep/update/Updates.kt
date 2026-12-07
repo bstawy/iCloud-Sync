@@ -282,7 +282,7 @@ object Updates {
     val mine = pm.getPackageInfo(context.packageName, flags)
     val testBuild = R.string.update_failed_test_build
     if (apk.packageName != context.packageName) return testBuild
-    if (Version.parse(apk.versionName)?.compareTo(release.version) != 0) return R.string.update_failed_version
+    if (!isReleaseVersion(apk.versionName, release)) return R.string.update_failed_version
     val theirs = signers(apk)
     val ours = signers(mine)
     // Unreadable on this phone: Android's own check, at install, still refuses another key.
