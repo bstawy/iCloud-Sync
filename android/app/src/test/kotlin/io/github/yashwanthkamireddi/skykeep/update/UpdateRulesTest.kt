@@ -8,7 +8,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
-/** Skykeep's own updates on Android: which version is newer, which file is the update, and whether a download is it. */
+/** iCloud Sync's own updates on Android: which version is newer, which file is the update, and whether a download is it. */
 class UpdateRulesTest {
   private fun v(text: String) = Version.parse(text)!!
 
@@ -45,9 +45,9 @@ class UpdateRulesTest {
       assertNull(bad, Version.parse(bad))
   }
 
-  private val apk = Asset("Skykeep-0.1.47-android.apk", 16_239_311, "${DOWNLOADS}v0.1.47/Skykeep-0.1.47-android.apk")
+  private val apk = Asset("iCloudSync-0.1.47-android.apk", 16_239_311, "${DOWNLOADS}v0.1.47/iCloudSync-0.1.47-android.apk")
   private val sums = Asset(SUMS, 93, "${DOWNLOADS}v0.1.47/$SUMS")
-  private val unversioned = Asset("Skykeep-android.apk", 16_239_311, "${DOWNLOADS}v0.1.47/Skykeep-android.apk")
+  private val unversioned = Asset("iCloudSync-android.apk", 16_239_311, "${DOWNLOADS}v0.1.47/iCloudSync-android.apk")
 
   /** The update is the APK named with the release's version, beside its checksum list. */
   @Test
@@ -59,11 +59,23 @@ class UpdateRulesTest {
   }
 
   /** A release missing its APK or its checksums, or with a file from elsewhere, is never offered. */
+
+  /** A fork release tag (v0.1.61-icloud.1) is the update to 0.1.60: its numbers are newer. */
+  @Test
+  fun aForkReleaseTagIsTheUpdate() {
+    val forkApk = Asset("iCloudSync-0.1.61-android.apk", 16_239_311, "${DOWNLOADS}v0.1.61-icloud.1/iCloudSync-0.1.61-android.apk")
+    val forkSums = Asset(SUMS, 93, "${DOWNLOADS}v0.1.61-icloud.1/$SUMS")
+    val release = releaseOf("v0.1.61-icloud.1", listOf(forkApk, forkSums))!!
+    assertEquals(v("0.1.61-icloud.1"), release.version)
+    assertTrue(release.version > v("0.1.60"))
+    assertEquals(forkApk, release.apk)
+  }
+
   @Test
   fun aHalfPublishedOrForeignReleaseIsNotOffered() {
     assertNull(releaseOf("v0.1.47", listOf(unversioned, sums)))
     assertNull(releaseOf("v0.1.47", listOf(apk)))
-    assertNull(releaseOf("v0.1.47", listOf(apk.copy(url = "https://example.com/Skykeep-0.1.47-android.apk"), sums)))
+    assertNull(releaseOf("v0.1.47", listOf(apk.copy(url = "https://example.com/iCloudSync-0.1.47-android.apk"), sums)))
     assertNull(releaseOf("v0.1.47", listOf(apk.copy(size = 0), sums)))
     assertNull(releaseOf("latest", listOf(apk, sums)))
   }
@@ -73,12 +85,12 @@ class UpdateRulesTest {
   /** sha256sum's own line, text or binary mode, read for the file it names and no other. */
   @Test
   fun theChecksumListGivesTheFilesHash() {
-    assertEquals(hash, checksumOf("$hash  Skykeep-0.1.47-android.apk\n", apk.name))
-    assertEquals(hash, checksumOf("$hash *Skykeep-0.1.47-android.apk", apk.name))
-    assertEquals(hash, checksumOf("${hash.uppercase()}  Skykeep-0.1.47-android.apk\r\n", apk.name))
-    assertNull(checksumOf("$hash  Skykeep-0.1.46-android.apk\n", apk.name))
-    assertNull(checksumOf("$hash  Skykeep-0.1.47-android.apk.old\n", apk.name))
-    assertNull(checksumOf("abc123  Skykeep-0.1.47-android.apk\n", apk.name))
+    assertEquals(hash, checksumOf("$hash  iCloudSync-0.1.47-android.apk\n", apk.name))
+    assertEquals(hash, checksumOf("$hash *iCloudSync-0.1.47-android.apk", apk.name))
+    assertEquals(hash, checksumOf("${hash.uppercase()}  iCloudSync-0.1.47-android.apk\r\n", apk.name))
+    assertNull(checksumOf("$hash  iCloudSync-0.1.46-android.apk\n", apk.name))
+    assertNull(checksumOf("$hash  iCloudSync-0.1.47-android.apk.old\n", apk.name))
+    assertNull(checksumOf("abc123  iCloudSync-0.1.47-android.apk\n", apk.name))
     assertNull(checksumOf("", apk.name))
   }
 
