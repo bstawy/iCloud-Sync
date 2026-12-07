@@ -338,7 +338,7 @@ export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => 
     if (!selected) return;
     // Skykeep's own window is Skykeep (the account, sync, Backup and settings), as its icon
     // and the tray name it; an app's window is the app.
-    const title = selected === "settings" ? "Skykeep" : appName(selected);
+    const title = selected === "settings" ? "iCloud Sync" : appName(selected);
     if (!title) return;
     document.title = title;
     // Asked of the window plugin by itself: `@tauri-apps/api/window` for this one call was a

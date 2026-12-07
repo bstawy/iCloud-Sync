@@ -817,7 +817,7 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
 
   return (
     <div className="settings prefs">
-      <h1 className="visually-hidden">Skykeep</h1>
+      <h1 className="visually-hidden">iCloud Sync</h1>
       <nav
         className="prefs-side"
         role="tablist"
@@ -1140,7 +1140,7 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
             <div className="settings-group">
               <div className="settings-row">
                 <span className="settings-label settings-stack">
-                  Skykeep {version ?? ""}
+                  iCloud Sync {version ?? ""}
                   <span className="settings-hint">Copyright (C) 2026 Yashwanth Kamireddi. {t("settings.licence")}</span>
                 </span>
               </div>
@@ -1174,7 +1174,7 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
                   {t("settings.githubRepo")}
                   <span className="settings-hint">{t("settings.githubRepoHint")}</span>
                 </span>
-                <a className="quiet" href="https://github.com/YashwanthKamireddi/Skykeep" target="_blank" rel="noreferrer">
+                <a className="quiet" href="https://github.com/bstawy/iCloud-Sync" target="_blank" rel="noreferrer">
                   {t("common.open")}
                 </a>
               </div>
