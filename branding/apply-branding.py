@@ -90,6 +90,34 @@ def icons():
         save_png(im, ROOT / f"src/assets/apps/{name}.png", 256)
         for s in [16, 24, 32, 48, 64, 128, 256, 512]:
             save_png(im, ROOT / f"packaging/icons/apps/hicolor/{s}x{s}/apps/io.github.yashwanthkamireddi.Skykeep.{cap}.png", s)
+    # Android home/onboarding/sign-in artwork (drawable-nodpi): the home rows
+    # use app_<service>.png, onboarding/sign-in/About use skykeep_logo.png,
+    # the share screen uses app_send.png.
+    save_png(main, ROOT / "android/app/src/main/res/drawable-nodpi/skykeep_logo.png", 288)
+    for name in apps:
+        save_png(load(name), ROOT / f"android/app/src/main/res/drawable-nodpi/app_{name}.png", 192)
+    save_png(main, ROOT / "android/app/src/main/res/drawable-nodpi/app_send.png", 192)
+    # Per-service launcher foregrounds, replicating android/app/icons/make.py
+    # (ImageMagick -trim, then -resize WxW to fit, centred on a transparent
+    # square) in PIL, so CI needs no ImageMagick for these.
+    for name in ["notes", "reminders", "photos", "drive"]:
+        im = load(name)
+        bbox = im.getchannel("A").getbbox()
+        trimmed = im.crop(bbox) if bbox else im
+        for folder, scale in [("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)]:
+            side = round(108 * scale)
+            width = round(side * 242 / 432)
+            # Fit inside width x width, keeping aspect (plain resize: PIL's
+            # thumbnail() would pre-reduce and shift pixels vs -resize).
+            tw, th = trimmed.size
+            s = min(width / tw, width / th)
+            fitted = trimmed.resize((max(1, round(tw * s)), max(1, round(th * s))), Image.LANCZOS)
+            canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            # Plain paste (no mask): -extent only extends the canvas, it
+            # does not re-blend the artwork. Pasting with the image as its
+            # own mask would darken and double-apply the edge alpha.
+            canvas.paste(fitted, ((side - fitted.width) // 2, (side - fitted.height) // 2))
+            canvas.save(ROOT / f"android/app/src/main/res/mipmap-{folder}/ic_launcher_{name}_foreground.png")
     print("icons: ok")
 
 
@@ -112,6 +140,38 @@ def rename():
     t = t.replace('<string name="app_name" translatable="false">Skykeep</string>',
                   '<string name="app_name" translatable="false">iCloud Sync</string>')
     p.write_text(t, encoding="utf-8")
+
+    # Android strings: every user-visible "Skykeep" becomes "iCloud Sync".
+    # Keys are lowercase (skykeep) and the case-sensitive replace leaves them
+    # alone; app_name is already "iCloud Sync" above.
+    for p in sorted((ROOT / "android/app/src/main/res").glob("values*/strings.xml")):
+        t = p.read_text(encoding="utf-8")
+        t = t.replace("Skykeep", "iCloud Sync")
+        p.write_text(t, encoding="utf-8")
+
+    # Android hardcoded user-visible literals: the About title, the report
+    # filename, and the problem-report labels. ReportPage.kt's fact("Skykeep")
+    # lookup follows the renamed facts key, so the version still reaches the
+    # issue URL.
+    main_kt = ROOT / "android/app/src/main/kotlin/io/github/yashwanthkamireddi/skykeep/ui/Main.kt"
+    t = main_kt.read_text(encoding="utf-8")
+    t = t.replace('Text("Skykeep${version', 'Text("iCloud Sync${version')
+    main_kt.write_text(t, encoding="utf-8")
+
+    report = ROOT / "android/app/src/main/kotlin/io/github/yashwanthkamireddi/skykeep/ui/ReportPage.kt"
+    t = report.read_text(encoding="utf-8")
+    t = t.replace('val name = "Skykeep report "', 'val name = "iCloud Sync report "')
+    t = t.replace('fact("Skykeep")', 'fact("iCloud Sync")')
+    report.write_text(t, encoding="utf-8")
+
+    prob = ROOT / "android/app/src/main/kotlin/io/github/yashwanthkamireddi/skykeep/ui/ProblemReport.kt"
+    t = prob.read_text(encoding="utf-8")
+    t = t.replace('"Skykeep" to "', '"iCloud Sync" to "')
+    t = t.replace('append("Skykeep ended: ', 'append("iCloud Sync ended: ')
+    t = t.replace('"Skykeep problem report\\nPart of Skykeep: ',
+                  '"iCloud Sync problem report\\nPart of iCloud Sync: ')
+    t = t.replace('"Skykeep diagnostic report\\n"', '"iCloud Sync diagnostic report\\n"')
+    prob.write_text(t, encoding="utf-8")
 
     for f in (ROOT / "packaging/apps").glob("*.desktop"):
         txt = f.read_text(encoding="utf-8")
