@@ -57,6 +57,19 @@ def icons():
     save_png(main, ROOT / "src-tauri/icons/128x128@2x.png", 256)
     save_png(main, ROOT / "src-tauri/icons/icon.png", 512)
     save_ico(main, ROOT / "src-tauri/icons/icon.ico")
+    # Tray (Windows/Linux): the sizes main.rs embeds, plus the 64px tray.png.
+    for s in [16, 22, 24, 32, 48, 64]:
+        save_png(main, ROOT / f"src-tauri/icons/tray-{s}.png", s)
+    save_png(main, ROOT / "src-tauri/icons/tray.png", 64)
+    # Notification icons, as the alert code embeds them (256px).
+    save_png(main, ROOT / "src-tauri/icons/notify.png", 256)
+    save_png(main, ROOT / "src-tauri/icons/notify-send.png", 256)
+    # The main app's own mark, as Mark.tsx shows it (512px). The old
+    # "Sk" mark is gone; rename() below updates the import.
+    save_png(main, ROOT / "src/assets/icloud-sync-mark.png", 512)
+    old_mark = ROOT / "src/assets/skykeep-mark.png"
+    if old_mark.exists():
+        old_mark.unlink()
     save_png(main, ROOT / "packaging/icons/skykeep-1024.png", 1024)
     for s, folder in [(108, "mdpi"), (162, "hdpi"), (216, "xhdpi"), (324, "xxhdpi"), (432, "xxxhdpi")]:
         canvas = Image.new("RGBA", (s, s), (0, 0, 0, 0))
@@ -71,6 +84,10 @@ def icons():
         save_png(im, ROOT / f"packaging/icons/apps/{name}-1024.png", 1024)
         save_png(im, ROOT / f"packaging/icons/apps/{name}-256.png", 256)
         save_ico(im, ROOT / f"packaging/icons/apps/{name}.ico")
+        # Notification icon for this service's alerts (256px).
+        save_png(im, ROOT / f"src-tauri/icons/notify-{name}.png", 256)
+        # Launcher tile inside the main app's window (256px, Launcher.tsx).
+        save_png(im, ROOT / f"src/assets/apps/{name}.png", 256)
         for s in [16, 24, 32, 48, 64, 128, 256, 512]:
             save_png(im, ROOT / f"packaging/icons/apps/hicolor/{s}x{s}/apps/io.github.yashwanthkamireddi.Skykeep.{cap}.png", s)
     print("icons: ok")
@@ -126,6 +143,12 @@ def rename():
     t = t.replace('const SEND_TO_ENTRY: &str = "iPhone (Skykeep).lnk";',
                   'const SEND_TO_ENTRY: &str = "iPhone (iCloud Sync).lnk";')
     send.write_text(t, encoding="utf-8")
+
+    mark = ROOT / "src/components/Mark.tsx"
+    t = mark.read_text(encoding="utf-8")
+    t = t.replace('import icon from "../assets/skykeep-mark.png";',
+                  'import icon from "../assets/icloud-sync-mark.png";')
+    mark.write_text(t, encoding="utf-8")
     print("rename: ok")
 
 

@@ -11,9 +11,12 @@ Apple Inc., and it is not the official Skykeep app.
   title, Android `app_name`, Start-menu / desktop entries:
   iCloud Notes, iCloud Reminders, iCloud Calendar, iCloud Contacts,
   iCloud Drive, iCloud Photos, Send to iPhone (iCloud Sync))
-- Icons: the main icon (blue cloud with sync arrows) and the six service
-  icons, drawn Apple-style in `branding/icons/*.png` (1024px masters).
-  They are clean redraws, not Apple's icon files.
+- Icons: the main icon (blue sync glyph) and the six service icons
+  (Notes, Reminders, Calendar, Contacts, Drive, Photos), in
+  `branding/icons/*.png` (1024px masters) with base64 copies beside them
+  (`*.png.b64`). `branding/apply-branding.py` regenerates every derived
+  size from those masters, including the tray, notification and launcher
+  icons and the main app's mark.
 - Windows updater: endpoint repointed to this fork's
   `releases/latest/download/latest.json`, public key replaced with this
   fork's own Tauri signing key.
