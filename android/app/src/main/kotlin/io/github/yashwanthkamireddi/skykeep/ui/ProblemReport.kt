@@ -32,7 +32,7 @@ object ProblemReport {
   /** The most of the log a report carries: its newest lines. */
   const val LOG_TAIL = 2 * 1024 * 1024
 
-  private const val NEW_ISSUE = "https://github.com/YashwanthKamireddi/Skykeep/issues/new"
+  private const val NEW_ISSUE = "https://github.com/bstawy/iCloud-Sync/issues/new"
   private const val URL_MOST = 7_500
   private const val PREFS = "report"
   private const val STARTED = "recordingSince"
