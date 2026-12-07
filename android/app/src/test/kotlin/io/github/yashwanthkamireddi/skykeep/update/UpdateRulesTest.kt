@@ -1,6 +1,7 @@
 package io.github.yashwanthkamireddi.skykeep.update
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,20 @@ class UpdateRulesTest {
     assertEquals(v("0.1.61-icloud.1"), release.version)
     assertTrue(release.version > v("0.1.60"))
     assertEquals(forkApk, release.apk)
+  }
+
+  /** The fork release's APK carries the plain number: 0.1.62 is the download of v0.1.62-icloud.1. */
+  @Test
+  fun aForkReleasesApkIsItsVersion() {
+    val forkApk = Asset("iCloudSync-0.1.62-android.apk", 16_239_311, "${DOWNLOADS}v0.1.62-icloud.1/iCloudSync-0.1.62-android.apk")
+    val forkSums = Asset(SUMS, 93, "${DOWNLOADS}v0.1.62-icloud.1/$SUMS")
+    val release = releaseOf("v0.1.62-icloud.1", listOf(forkApk, forkSums))!!
+    assertTrue(isReleaseVersion("0.1.62", release))
+    assertTrue(isReleaseVersion("v0.1.62", release))
+    assertFalse(isReleaseVersion("0.1.61", release))
+    assertFalse(isReleaseVersion("0.1.63", release))
+    assertFalse(isReleaseVersion("not a version", release))
+    assertFalse(isReleaseVersion(null, release))
   }
 
   @Test
