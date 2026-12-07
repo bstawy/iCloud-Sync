@@ -1171,11 +1171,11 @@ export const driveName = (item: DriveItem) =>
  * The backend's own sentences that the window says in the reader's language, by the key each
  * stands for. Kept word for word as quince_core::drive has them (SHARED_CANT_OPEN and the rest).
  */
-export const SHARED_CANT_OPEN = "Folders shared with you can’t be opened in Skykeep yet.";
+export const SHARED_CANT_OPEN = "Folders shared with you can’t be opened in iCloud Sync yet.";
 const SAID: Record<string, Key> = {
   [SHARED_CANT_OPEN]: "drive.sharedCantOpen",
-  "Files shared with you can’t be downloaded in Skykeep yet.": "drive.sharedCantDownload",
-  "Items shared with you can’t be changed in Skykeep yet.": "drive.sharedReadOnly",
+  "Files shared with you can’t be downloaded in iCloud Sync yet.": "drive.sharedCantDownload",
+  "Items shared with you can’t be changed in iCloud Sync yet.": "drive.sharedReadOnly",
 };
 
 export function messageOf(e: unknown): string {
