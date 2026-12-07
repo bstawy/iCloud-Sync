@@ -5,7 +5,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 
 /**
- * The rules of Skykeep's own updates that need nothing of Android: which version is newer, which
+ * The rules of iCloud Sync's own updates that need nothing of Android: which version is newer, which
  * file of a release is this phone's, and whether a downloaded file is exactly the one the
  * release lists. Kept apart so each is proven by a plain test (UpdateRulesTest).
  */
@@ -62,23 +62,22 @@ data class Asset(val name: String, val size: Long, val url: String, val digest: 
 data class Release(val version: Version, val apk: Asset, val sums: Asset)
 
 /** Where every release's files are: anything else in a release's list is never downloaded. */
-const val DOWNLOADS = "https://github.com/YashwanthKamireddi/Skykeep/releases/download/"
+const val DOWNLOADS = "https://github.com/bstawy/iCloud-Sync/releases/download/"
 
 /** The checksum list release.yml publishes beside the APK (linux.yml writes it, with sha256sum). */
 const val SUMS = "SHA256SUMS-android.txt"
 
 /**
  * The release `tag` names as this phone's update, from its files: the APK named with the version
- * (Skykeep-0.1.46-android.apk, the same bytes as Skykeep-android.apk; the versioned one is chosen
+ * (iCloudSync-0.1.61-android.apk, the same bytes as iCloudSync-android.apk; the versioned one is chosen
  * so the file can never be a later release's) and the checksum list. Null when either is missing,
  * a file is somewhere other than this project's releases, or the tag is not a version, so a
  * half-published release is never offered.
  */
 fun releaseOf(tag: String, assets: List<Asset>): Release? {
   val version = Version.parse(tag) ?: return null
-  val bare = tag.trim().removePrefix("v")
   fun named(name: String) = assets.firstOrNull { it.name == name && it.url.startsWith(DOWNLOADS) && it.size > 0 }
-  val apk = named("Skykeep-$bare-android.apk") ?: return null
+  val apk = named("iCloudSync-${version.numbers.joinToString(".")}-android.apk") ?: return null
   val sums = named(SUMS) ?: return null
   return Release(version, apk, sums)
 }

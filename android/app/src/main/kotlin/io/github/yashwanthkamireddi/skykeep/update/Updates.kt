@@ -29,7 +29,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Skykeep's own updates on Android, from the project's GitHub Releases, as the desktop has them
+ * iCloud Sync's own updates on Android, from the project's GitHub Releases, as the desktop has them
  * (src-tauri/src/updates.rs). There is no store to update the APK, so without this a phone kept
  * the version it was first given: most people never had a fix.
  *
@@ -39,7 +39,7 @@ import java.net.URL
  * downloaded until the person presses Update, and on mobile data not before they say so. The
  * download is kept in the app's cache, and is handed to Android only when its size and SHA-256
  * are exactly what the release lists (its SHA256SUMS-android.txt, and GitHub's own digest when
- * it gives one), it is Skykeep, it is newer, and it is signed with the same key as this copy.
+ * it gives one), it is iCloud Sync, it is newer, and it is signed with the same key as this copy.
  * Android then asks the person to confirm, and refuses by itself anything signed by another key.
  *
  * Installed through a PackageInstaller session, as F-Droid's client does on Android 10 and
@@ -58,7 +58,7 @@ object Updates {
     data class Available(val release: Release) : State
     /** On mobile data: the download waits for the person to say so. */
     data class AskMobileData(val release: Release) : State
-    /** Android lets Skykeep install apps only once the person allows it in Settings. */
+    /** Android lets iCloud Sync install apps only once the person allows it in Settings. */
     data class NeedsPermission(val release: Release) : State
     data class Downloading(val release: Release, val done: Long) : State
     /** Handed to Android, which asks the person to confirm. */
@@ -80,7 +80,7 @@ object Updates {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val busy = Mutex()
 
-  private const val API = "https://api.github.com/repos/YashwanthKamireddi/Skykeep/releases/latest"
+  private const val API = "https://api.github.com/repos/bstawy/iCloud-Sync/releases/latest"
   private const val DAY_MS = 24 * 60 * 60 * 1000L
   /** After a check that failed on its own: again in a few hours, never sooner (the desktop's rule). */
   private const val AFTER_FAILURE_MS = 3 * 60 * 60 * 1000L
@@ -197,7 +197,7 @@ object Updates {
     mutable.value = State.Available(release)
   }
 
-  /** Android's "Install unknown apps" setting for Skykeep, where the person allows updates. */
+  /** Android's "Install unknown apps" setting for iCloud Sync, where the person allows updates. */
   fun permissionSettings(context: Context): Intent =
     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -266,7 +266,7 @@ object Updates {
 
   /**
    * Why the downloaded APK must not be installed over this copy, or null when it may: it must be
-   * Skykeep under this copy's own id, of the release's version, and signed with this copy's key.
+   * iCloud Sync under this copy's own id, of the release's version, and signed with this copy's key.
    * Android itself refuses a different key; said here first, in words, rather than its "App not
    * installed". A development or verify build (debug key, or another id) ends here.
    */
@@ -300,7 +300,7 @@ object Updates {
   /**
    * The APK written into a PackageInstaller session and committed. Android answers through
    * [InstallResult]: first that the person must confirm (its own dialog, shown at once), then
-   * whether it installed. Skykeep is replaced, so a success ends this process.
+   * whether it installed. iCloud Sync is replaced, so a success ends this process.
    */
   private fun install(context: Context, file: File) {
     val installer = context.packageManager.packageInstaller
@@ -352,7 +352,7 @@ object Updates {
 
   /**
    * Android's confirmation dialog, shown at once. Should Android not let it open from here (the
-   * person left Skykeep while it downloaded), it waits on Home and in Settings for them to press
+   * person left iCloud Sync while it downloaded), it waits on Home and in Settings for them to press
    * Install, which opens it from the screen.
    */
   internal fun confirm(context: Context, dialog: Intent) {
@@ -371,7 +371,7 @@ object Updates {
   private fun clearOldDownloads(context: Context) {
     val now = installed ?: return
     File(context.cacheDir, "updates").listFiles()?.forEach { f ->
-      val v = Version.parse(f.name.removePrefix("Skykeep-").substringBefore("-android"))
+      val v = Version.parse(f.name.removePrefix("iCloudSync-").substringBefore("-android"))
       if (v == null || v <= now) f.delete()
     }
   }
