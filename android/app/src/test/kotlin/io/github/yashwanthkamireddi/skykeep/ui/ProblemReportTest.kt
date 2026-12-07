@@ -78,7 +78,7 @@ class ProblemReportTest {
   @Test fun theZipHoldsExactlyWhatReviewShowed() {
     val parts = ProblemReport.parts(
       "Photos", "Holiday.heic from alex@example.com never uploads",
-      listOf("Skykeep" to "0.1.58 (158)", "Android" to "16 (API 36)"),
+      listOf("iCloud Sync" to "0.1.58 (158)", "Android" to "16 (API 36)"),
       "12-03 21:00:00.000  4242  4242 W Skykeep : A photo wasn't backed up",
       List(5) { "crash $it" }, scrub,
     )
@@ -93,14 +93,14 @@ class ProblemReportTest {
     assertEquals(parts.map { it.name to it.text }, back)
     val all = parts.joinToString("") { it.text }
     assertFalse(all, "alex" in all || "Holiday" in all)
-    assertTrue(all, "Part of Skykeep: Photos" in all && "Android: 16 (API 36)" in all)
+    assertTrue(all, "Part of iCloud Sync: Photos" in all && "Android: 16 (API 36)" in all)
   }
 
   @Test fun theIssueAddressIsFilledInAndNeverTooLong() {
-    val report = "Skykeep problem report\nWhat happened: " + "a long story ".repeat(2000) + "\n"
-    val url = ProblemReport.issueUrl("iCloud Drive", report, "0.1.58", "Android 16, Pixel 9", "Skykeep report 2026-12-03 21.07.30.zip")
+    val report = "iCloud Sync problem report\nWhat happened: " + "a long story ".repeat(2000) + "\n"
+    val url = ProblemReport.issueUrl("iCloud Drive", report, "0.1.58", "Android 16, Pixel 9", "iCloud Sync report 2026-12-03 21.07.30.zip")
     assertTrue(url.length.toString(), url.length <= 7_500)
-    assertTrue(url, url.startsWith("https://github.com/YashwanthKamireddi/Skykeep/issues/new?template=bug_report.yml&title=iCloud%20Drive%3A%20a%20long"))
+    assertTrue(url, url.startsWith("https://github.com/bstawy/iCloud-Sync/issues/new?template=bug_report.yml&title=iCloud%20Drive%3A%20a%20long"))
     assertTrue(url, "&version=0.1.58&" in url && "&system=Android%2016%2C%20Pixel%209&" in url)
     val short = ProblemReport.issueUrl("Notes", "What happened: It hangs & stops\n", "0.1.58", "Android", "r.zip")
     assertTrue(short, "&what=It%20hangs%20%26%20stops&" in short)
