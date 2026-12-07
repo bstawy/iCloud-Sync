@@ -25,9 +25,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag, e.g. v0.1.60-icloud.2"
+        description: "Release tag, e.g. v0.1.61-icloud.1"
         type: string
-        default: "v0.1.60-icloud.2"
+        default: "v0.1.61-icloud.1"
 
 permissions:
   contents: write
@@ -231,10 +231,10 @@ jobs:
           add windows-x86_64-nsis '*-setup.exe'
           add windows-x86_64-msi '*.msi'
           version="${TAG#v}"; version="${version%-icloud*}"
-          # version is the tauri.conf version; the tag is v<version>-icloud.2
+          # version is the tauri.conf version; the tag is v<version>-icloud.1
           jq -n \
             --arg version "$version" \
-            --arg notes "iCloud Sync $version — new high-quality icons and the iCloud Sync name everywhere, with its own update channel." \
+            --arg notes "iCloud Sync $version — in-app updates now follow this fork, with the new icons and the iCloud Sync name everywhere." \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --argjson platforms "$platforms" \
             '{version: $version, notes: $notes, pub_date: $date, platforms: $platforms}' \
@@ -248,11 +248,11 @@ jobs:
           GH_REPO: bstawy/iCloud-Sync
           TAG: ${{ inputs.release_tag }}
         run: |
-          # Asset names contain spaces ("iCloud Sync_0.1.60_x64-setup.exe"),
+          # Asset names contain spaces ("iCloud Sync_0.1.61_x64-setup.exe"),
           # so an unquoted $(find ...) splits them and gh reports "no
           # matches found". Collect them NUL-delimited into an array instead.
           mapfile -d '' assets < <(find dist -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.sig' -o -name '*.apk' -o -name 'SHA256SUMS-*.txt' -o -name 'latest.json' \) -not -name 'app-release-unsigned.apk' -print0 | sort -z)
           gh release create "$TAG" --title "iCloud Sync ${TAG}" \
-            --notes "iCloud Sync — new high-quality icons and the iCloud Sync name everywhere, with its own update channel. Windows: install once from the -setup.exe; afterwards updates arrive in the app. Android: install the APK once (uninstall the official Skykeep app first); afterwards Obtainium watches this repo's releases for updates." \
+            --notes "iCloud Sync — in-app updates now follow this fork, with the new icons and the iCloud Sync name everywhere. Windows: install once from the -setup.exe; afterwards updates arrive in the app. Android: install the APK once (uninstall the official Skykeep app first); afterwards updates arrive in the app too." \
             "${assets[@]}"
           gh release view "$TAG" --json assets --jq '.assets[].name'
