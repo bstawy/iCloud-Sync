@@ -25,9 +25,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag, e.g. v0.1.61-icloud.1"
+        description: "Release tag, e.g. v0.1.62-icloud.1"
         type: string
-        default: "v0.1.61-icloud.1"
+        default: "v0.1.62-icloud.1"
 
 permissions:
   contents: write
@@ -248,7 +248,7 @@ jobs:
           GH_REPO: bstawy/iCloud-Sync
           TAG: ${{ inputs.release_tag }}
         run: |
-          # Asset names contain spaces ("iCloud Sync_0.1.61_x64-setup.exe"),
+          # Asset names contain spaces ("iCloud Sync_0.1.62_x64-setup.exe"),
           # so an unquoted $(find ...) splits them and gh reports "no
           # matches found". Collect them NUL-delimited into an array instead.
           mapfile -d '' assets < <(find dist -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.sig' -o -name '*.apk' -o -name 'SHA256SUMS-*.txt' -o -name 'latest.json' \) -not -name 'app-release-unsigned.apk' -print0 | sort -z)
