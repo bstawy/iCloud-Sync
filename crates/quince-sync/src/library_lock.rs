@@ -799,7 +799,7 @@ fn mark_as(dir: &Path, me: u32, running: impl Fn(u32) -> bool) -> std::io::Resul
         }
     }
     Err(std::io::Error::other(
-        "skykeep.pid kept changing while Skykeep looked at it",
+        "skykeep.pid kept changing while iCloud Sync looked at it",
     ))
 }
 

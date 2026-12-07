@@ -666,7 +666,7 @@ pub async fn send(
             Ok(())
         }
         other => Err(Error::Refused(format!(
-            "Skykeep does not know how to send “{other}”."
+            "iCloud Sync does not know how to send “{other}”."
         ))),
     }
 }
