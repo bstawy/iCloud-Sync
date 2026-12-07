@@ -448,7 +448,7 @@ mod credential {
         }
         let mut target = wide(&format!("{name}.{service}"));
         let mut user = wide(name);
-        let mut comment = wide("Skykeep");
+        let mut comment = wide("iCloud Sync");
         let mut alias = wide("");
         let credential = CREDENTIALW {
             Flags: 0,
