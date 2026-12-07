@@ -51,20 +51,20 @@
     <string name="main_sentences">%1$s %2$s</string>
 
     <string name="setup_welcome_title">Dein iCloud auf Android</string>
-    <string name="setup_welcome_lede">Erinnerungen, Notizen, Fotos und iCloud Drive in Skykeep, deine Kontakte und Kalender in den eigenen Apps dieses Telefons. Alles in beide Richtungen mit deinem iPhone, iPad und Mac synchron.</string>
+    <string name="setup_welcome_lede">Erinnerungen, Notizen, Fotos und iCloud Drive in iCloud Sync, deine Kontakte und Kalender in den eigenen Apps dieses Telefons. Alles in beide Richtungen mit deinem iPhone, iPad und Mac synchron.</string>
     <string name="setup_fact_offline">Funktioniert offline. Alles öffnet sich von diesem Telefon, und Änderungen werden gesendet, sobald du wieder online bist.</string>
-    <string name="setup_fact_private">Deine Daten gehen nur an Apple. Kein Skykeep-Account, keine Werbung, kein Tracking.</string>
+    <string name="setup_fact_private">Deine Daten gehen nur an Apple. Kein iCloud Sync-Account, keine Werbung, kein Tracking.</string>
     <string name="setup_fact_free">Kostenlos und Open Source, von einem unabhängigen Entwickler. Nicht von Apple und ohne Verbindung zu Apple.</string>
     <string name="setup_get_started">Los geht’s</string>
     <string name="setup_access_title">Kontakte und Kalender</string>
-    <string name="setup_access_lede">Skykeep legt deine iCloud-Kontakte und -Kalender in die eigenen Apps Kontakte und Kalender dieses Telefons und sendet zurück, was du dort änderst. Android bittet dich, das zu erlauben.</string>
+    <string name="setup_access_lede">iCloud Sync legt deine iCloud-Kontakte und -Kalender in die eigenen Apps Kontakte und Kalender dieses Telefons und sendet zurück, was du dort änderst. Android bittet dich, das zu erlauben.</string>
     <string name="setup_access_not_now">Nicht jetzt: Erinnerungen, Notizen, Fotos und Drive funktionieren trotzdem, und du kannst es später in der Übersicht erlauben.</string>
     <string name="setup_all_set">Alles bereit</string>
     <string name="setup_bringing_in">Dein iCloud wird geladen</string>
     <string name="setup_waiting">Warten</string>
-    <string name="setup_from_now_on">Ab jetzt synchronisiert Skykeep etwa stündlich und direkt nach jeder Änderung, die du machst. Bald fällige Erinnerungen melden sich hier.</string>
+    <string name="setup_from_now_on">Ab jetzt synchronisiert iCloud Sync etwa stündlich und direkt nach jeder Änderung, die du machst. Bald fällige Erinnerungen melden sich hier.</string>
     <string name="setup_use_phone">Du kannst dein Telefon nutzen, während das hier fertig wird.</string>
-    <string name="setup_open_skykeep">Skykeep öffnen</string>
+    <string name="setup_open_skykeep">iCloud Sync öffnen</string>
     <string name="setup_continue_background">Im Hintergrund fortfahren</string>
 
     <string name="signin_title">Mit deinem Apple Account anmelden</string>
@@ -75,10 +75,10 @@
     <string name="signin_sign_in">Anmelden</string>
     <string name="signin_forgot">Passwort vergessen? (öffnet Apples Seite)</string>
     <string name="signin_how_title">Was mit deinem Passwort passiert</string>
-    <string name="signin_how_body">Skykeep meldet sich so an wie Apples eigene Anmeldung (SRP): Es beweist Apple dein Passwort, ohne es zu senden. Damit du angemeldet bleibst, bewahrt es Passwort und Sitzung versiegelt mit einem Schlüssel im Android Keystore dieses Telefons auf, ausgenommen von Backups, und löscht beides, wenn du dich abmeldest. Dein Passwort und deine Daten gehen nur an Apple.</string>
-    <string name="signin_not_apple">Skykeep ist nicht von Apple und steht in keiner Verbindung zu Apple.</string>
+    <string name="signin_how_body">iCloud Sync meldet sich so an wie Apples eigene Anmeldung (SRP): Es beweist Apple dein Passwort, ohne es zu senden. Damit du angemeldet bleibst, bewahrt es Passwort und Sitzung versiegelt mit einem Schlüssel im Android Keystore dieses Telefons auf, ausgenommen von Backups, und löscht beides, wenn du dich abmeldest. Dein Passwort und deine Daten gehen nur an Apple.</string>
+    <string name="signin_not_apple">iCloud Sync ist nicht von Apple und steht in keiner Verbindung zu Apple.</string>
     <string name="signin_code_title">Code eingeben</string>
-    <string name="signin_security_key">Dieser Apple Account meldet sich mit einem Sicherheitsschlüssel an, den Skykeep noch nicht nutzen kann. Melde dich stattdessen mit deinem Schlüssel in einem Browser auf icloud.com an.</string>
+    <string name="signin_security_key">Dieser Apple Account meldet sich mit einem Sicherheitsschlüssel an, den iCloud Sync noch nicht nutzen kann. Melde dich stattdessen mit deinem Schlüssel in einem Browser auf icloud.com an.</string>
     <string name="signin_too_many_codes">Apple hat vorerst zu viele Codes gesendet. Warte eine Weile und versuche es dann erneut.</string>
     <string name="signin_code_texted">Apple hat einen sechsstelligen Code per SMS an %1$s gesendet. Gib ihn hier ein.</string>
     <string name="signin_code_devices">Apple hat einen sechsstelligen Code an dein iPhone, iPad oder deinen Mac gesendet. Erlaube dort die Anmeldung und gib dann den Code hier ein.</string>
@@ -87,13 +87,13 @@
     <string name="signin_send_new_code">Neuen Code senden</string>
     <string name="signin_text_code_to">Code per SMS an %1$s</string>
     <string name="signin_different_account">Anderen Account verwenden</string>
-    <string name="signin_engine_fault">Skykeep konnte die Anmeldung nicht abschließen. Versuche es erneut.</string>
+    <string name="signin_engine_fault">iCloud Sync konnte die Anmeldung nicht abschließen. Versuche es erneut.</string>
 
     <string name="main_offline">Offline. Alles hier ist auf diesem Telefon, und deine Änderungen werden gesendet, sobald du wieder online bist.</string>
-    <string name="main_allow_access">Erlaube Kontakte und Kalender, damit Skykeep deine iCloud-Kontakte und -Kalender zu diesem Telefon hinzufügen kann.</string>
+    <string name="main_allow_access">Erlaube Kontakte und Kalender, damit iCloud Sync deine iCloud-Kontakte und -Kalender zu diesem Telefon hinzufügen kann.</string>
     <plurals name="main_held">
-    <item quantity="one">%1$d Änderung wartet auf dich. Es hat sich mehr als üblich auf einmal geändert, deshalb hat Skykeep sie zur Sicherheit zurückgehalten.</item>
-    <item quantity="other">%1$d Änderungen warten auf dich. Es hat sich mehr als üblich auf einmal geändert, deshalb hat Skykeep sie zur Sicherheit zurückgehalten.</item>
+    <item quantity="one">%1$d Änderung wartet auf dich. Es hat sich mehr als üblich auf einmal geändert, deshalb hat iCloud Sync sie zur Sicherheit zurückgehalten.</item>
+    <item quantity="other">%1$d Änderungen warten auf dich. Es hat sich mehr als üblich auf einmal geändert, deshalb hat iCloud Sync sie zur Sicherheit zurückgehalten.</item>
     </plurals>
     <string name="main_apply_them">Übernehmen</string>
     <plurals name="main_not_sent">
@@ -101,19 +101,19 @@
     <item quantity="other">%1$d Änderungen wurden von iCloud nicht angenommen. Sie werden in den Einstellungen für dich aufbewahrt.</item>
     </plurals>
     <string name="main_review">Ansehen</string>
-    <string name="main_battery_notice">Skykeep hat seit zwei Tagen nicht synchronisiert. Telefone von %1$s können Apps pausieren, die selten geöffnet werden. Erlaube Skykeep, im Hintergrund zu laufen, damit alles aktuell bleibt.</string>
+    <string name="main_battery_notice">iCloud Sync hat seit zwei Tagen nicht synchronisiert. Telefone von %1$s können Apps pausieren, die selten geöffnet werden. Erlaube iCloud Sync, im Hintergrund zu laufen, damit alles aktuell bleibt.</string>
     <string name="main_battery_settings">Akku-Einstellungen</string>
     <string name="main_how_on">So geht’s bei %1$s</string>
     <string name="main_drive_used">%1$s von %2$s belegt</string>
     <string name="main_drive_files_open">Dateien öffnen sich, wenn du sie brauchst</string>
     <string name="main_drive_files_app">Auch in der App „Dateien“</string>
     <string name="main_your_data">Deine Daten</string>
-    <string name="main_adp_waiting">Sieh auf deinem iPhone, iPad oder Mac nach und erlaube Skykeep. %1$s wird synchronisiert, sobald du das tust.</string>
+    <string name="main_adp_waiting">Sieh auf deinem iPhone, iPad oder Mac nach und erlaube iCloud Sync. %1$s wird synchronisiert, sobald du das tust.</string>
     <string name="main_adp_web_off">Der erweiterte Datenschutz ist aktiv und „Auf iCloud-Daten im Web zugreifen“ ist ausgeschaltet. Schalte es in den iCloud-Einstellungen auf deinem iPhone ein, um hier zu synchronisieren.</string>
-    <string name="main_icloud_terms">Apple hat die iCloud-Nutzungsbedingungen aktualisiert. Melde dich in einem Browser bei icloud.com an und stimme ihnen zu, dann synchronisiert Skykeep von selbst wieder.</string>
-    <string name="main_icloud_repair">Apple braucht noch einen Schritt in deinem Apple Account. Melde dich in einem Browser bei icloud.com an und schließe ihn ab, dann synchronisiert Skykeep von selbst wieder.</string>
+    <string name="main_icloud_terms">Apple hat die iCloud-Nutzungsbedingungen aktualisiert. Melde dich in einem Browser bei icloud.com an und stimme ihnen zu, dann synchronisiert iCloud Sync von selbst wieder.</string>
+    <string name="main_icloud_repair">Apple braucht noch einen Schritt in deinem Apple Account. Melde dich in einem Browser bei icloud.com an und schließe ihn ab, dann synchronisiert iCloud Sync von selbst wieder.</string>
     <string name="main_adp_not_sent">Apple konnte die Anfrage nicht auf deinen Geräten anzeigen. Stelle sicher, dass dein iPhone bei iCloud angemeldet ist, und versuche es dann erneut.</string>
-    <string name="main_adp_held">Der erweiterte Datenschutz hält %1$s zurück, bis du Skykeep auf einem deiner Geräte bestätigst. Alles auf diesem Telefon bleibt erhalten.</string>
+    <string name="main_adp_held">Der erweiterte Datenschutz hält %1$s zurück, bis du iCloud Sync auf einem deiner Geräte bestätigst. Alles auf diesem Telefon bleibt erhalten.</string>
     <string name="main_waiting_for_approval">Warten auf Bestätigung</string>
     <string name="main_approve_on_iphone">Auf deinem iPhone bestätigen</string>
     <string name="main_syncing">Wird synchronisiert</string>
@@ -128,10 +128,10 @@
     <string name="main_paused_detail">Was auf diesem Telefon ist, bleibt, und Änderungen, die du hier machst, warten auf das Senden.</string>
     <string name="main_paused_detail_last">Was auf diesem Telefon ist, bleibt, und Änderungen, die du hier machst, warten auf das Senden. Zuletzt synchronisiert: %1$s.</string>
     <string name="main_sign_in_expired">Deine Apple-Anmeldung ist abgelaufen. Nichts geht verloren, und Änderungen, die auf das Senden warten, bleiben erhalten.</string>
-    <string name="main_no_answer">Apple hat nicht geantwortet. Skykeep versucht es von selbst erneut.</string>
-    <string name="main_no_answer_last">Apple hat nicht geantwortet. Skykeep versucht es von selbst erneut. Zuletzt synchronisiert: %1$s.</string>
-    <string name="main_try_again_own">Skykeep versucht es von selbst erneut.</string>
-    <string name="main_try_again_own_last">Skykeep versucht es von selbst erneut. Zuletzt synchronisiert: %1$s.</string>
+    <string name="main_no_answer">Apple hat nicht geantwortet. iCloud Sync versucht es von selbst erneut.</string>
+    <string name="main_no_answer_last">Apple hat nicht geantwortet. iCloud Sync versucht es von selbst erneut. Zuletzt synchronisiert: %1$s.</string>
+    <string name="main_try_again_own">iCloud Sync versucht es von selbst erneut.</string>
+    <string name="main_try_again_own_last">iCloud Sync versucht es von selbst erneut. Zuletzt synchronisiert: %1$s.</string>
     <plurals name="main_only_here_contacts">
     <item quantity="one">%1$d Kontakt ist nur auf diesem Telefon.</item>
     <item quantity="other">%1$d Kontakte sind nur auf diesem Telefon.</item>
@@ -140,13 +140,13 @@
     <item quantity="one">%1$d Ereignis ist nur auf diesem Telefon.</item>
     <item quantity="other">%1$d Ereignisse sind nur auf diesem Telefon.</item>
     </plurals>
-    <string name="main_contacts_lede">Deine iCloud-Kontakte sind in der App „Kontakte“ dieses Telefons, unter Skykeep. Ändere sie dort, und die Änderung erreicht iCloud und deine anderen Geräte.</string>
+    <string name="main_contacts_lede">Deine iCloud-Kontakte sind in der App „Kontakte“ dieses Telefons, unter iCloud Sync. Ändere sie dort, und die Änderung erreicht iCloud und deine anderen Geräte.</string>
     <string name="main_sync_contacts">Kontakte synchronisieren</string>
     <plurals name="main_contacts_on_phone">
     <item quantity="one">%1$d Kontakt auf diesem Telefon</item>
     <item quantity="other">%1$d Kontakte auf diesem Telefon</item>
     </plurals>
-    <string name="main_contacts_new_account">Neue Kontakte landen eventuell in einem anderen Account. Wähle in deiner Kontakte-App Skykeep als Speicherort für neue Kontakte, damit sie iCloud erreichen.</string>
+    <string name="main_contacts_new_account">Neue Kontakte landen eventuell in einem anderen Account. Wähle in deiner Kontakte-App iCloud Sync als Speicherort für neue Kontakte, damit sie iCloud erreichen.</string>
     <string name="main_open_contacts">Kontakte öffnen</string>
     <string name="main_calendar_lede">Deine iCloud-Kalender sind in der App „Kalender“ dieses Telefons. Ereignisse, die du dort hinzufügst oder änderst, erreichen iCloud und deine anderen Geräte.</string>
     <string name="main_sync_calendars">Kalender synchronisieren</string>
@@ -179,8 +179,8 @@
     <string name="main_once_a_day">Etwa einmal am Tag</string>
     <string name="main_sync_footer">Android wählt den genauen Zeitpunkt, um Akku zu sparen. Eine Änderung auf diesem Telefon wird sofort gesendet, egal was hier eingestellt ist.</string>
     <string name="main_section_privacy">Datenschutz</string>
-    <string name="main_privacy_body">Skykeep spricht nur mit Apple und etwa einmal am Tag mit GitHub, um zu sehen, ob es ein neueres Skykeep gibt (dabei wird nichts über dich gesendet). Kein Skykeep-Account, keine Werbung, keine Analysen, keine Absturzberichte. Es meldet sich so an wie Apples eigene Anmeldung (SRP) und beweist Apple dein Passwort, ohne es zu senden. Damit du angemeldet bleibst, bewahrt es Passwort und Sitzung versiegelt mit einem Schlüssel im Android Keystore dieses Telefons auf, ausgenommen von Backups, und löscht beides, wenn du dich abmeldest. Deine Mediathek liegt im eigenen Speicher dieser App auf diesem Telefon.</string>
-    <string name="main_section_about">Über Skykeep</string>
+    <string name="main_privacy_body">iCloud Sync spricht nur mit Apple und etwa einmal am Tag mit GitHub, um zu sehen, ob es ein neueres iCloud Sync gibt (dabei wird nichts über dich gesendet). Kein iCloud Sync-Account, keine Werbung, keine Analysen, keine Absturzberichte. Es meldet sich so an wie Apples eigene Anmeldung (SRP) und beweist Apple dein Passwort, ohne es zu senden. Damit du angemeldet bleibst, bewahrt es Passwort und Sitzung versiegelt mit einem Schlüssel im Android Keystore dieses Telefons auf, ausgenommen von Backups, und löscht beides, wenn du dich abmeldest. Deine Mediathek liegt im eigenen Speicher dieser App auf diesem Telefon.</string>
+    <string name="main_section_about">Über iCloud Sync</string>
     <string name="main_about_body">Kostenlos und Open Source (GPL-3.0), von einem unabhängigen Entwickler. Nicht von Apple und ohne Verbindung zu Apple. iCloud, iPhone und Apple sind Marken von Apple Inc.</string>
     <string name="main_source_code">Quellcode auf GitHub</string>
     <string name="main_sign_out">Abmelden</string>
@@ -201,7 +201,7 @@
 
     <string name="licences_title">Open-Source-Lizenzen</string>
     <string name="licences_short">Lizenzen</string>
-    <string name="licences_lede">Skykeep ist freie Software unter der GPL-3.0. Es baut auf den folgenden Werken auf, jedes unter seiner eigenen Lizenz.</string>
+    <string name="licences_lede">iCloud Sync ist freie Software unter der GPL-3.0. Es baut auf den folgenden Werken auf, jedes unter seiner eigenen Lizenz.</string>
     <string name="licences_engine">Engine: %1$s</string>
     <string name="licences_android">Android: %1$s</string>
     <string name="licences_font">Schrift: %1$s</string>
@@ -406,17 +406,17 @@
     <string name="share_where">Fotos und Videos landen in „Fotos“ auf deinem iPhone, andere Dateien in „Dateien“ unter iCloud Drive › „%1$s“.</string>
     <string name="share_send">Senden</string>
     <string name="share_getting_ready">Wird vorbereitet</string>
-    <string name="share_signed_out">Öffne zuerst Skykeep und melde dich an, dann teile erneut.</string>
+    <string name="share_signed_out">Öffne zuerst iCloud Sync und melde dich an, dann teile erneut.</string>
     <string name="share_nothing">Hiervon konnte nichts zum Senden gelesen werden.</string>
-    <string name="share_reason_sign_in">Melde dich bei Skykeep an und versuch es dann erneut.</string>
+    <string name="share_reason_sign_in">Melde dich bei iCloud Sync an und versuch es dann erneut.</string>
     <string name="share_reason_not_uploaded">es konnte nicht hochgeladen werden</string>
     <string name="share_reason_not_sent">es konnte nicht gesendet werden</string>
     <string name="share_nothing_uploaded">Nichts wurde hochgeladen</string>
-    <string name="share_nothing_uploaded_detail">Melde dich bei Skykeep an und versuch es dann in „Fotos“ erneut.</string>
+    <string name="share_nothing_uploaded_detail">Melde dich bei iCloud Sync an und versuch es dann in „Fotos“ erneut.</string>
     <string name="share_nothing_sent">Nichts wurde gesendet</string>
-    <string name="share_nothing_sent_detail">Melde dich erneut bei Skykeep an und teile dann noch einmal.</string>
+    <string name="share_nothing_sent_detail">Melde dich erneut bei iCloud Sync an und teile dann noch einmal.</string>
     <string name="share_uploaded">In iCloud-Fotos hochgeladen</string>
-    <string name="share_some_not_uploaded_detail">Öffne „Fotos“ in Skykeep, um zu sehen warum, oder um es erneut zu versuchen.</string>
+    <string name="share_some_not_uploaded_detail">Öffne „Fotos“ in iCloud Sync, um zu sehen warum, oder um es erneut zu versuchen.</string>
     <string name="share_sent">An dein iPhone gesendet</string>
     <string name="share_nothing_could_be_sent">Nichts konnte gesendet werden</string>
     <string name="share_where_then_reason">%1$s. %2$s</string>
@@ -457,16 +457,16 @@
 
     <string name="update_check">Nach Updates suchen</string>
     <string name="update_checking">Suche nach Updates …</string>
-    <string name="update_up_to_date">Skykeep ist auf dem neuesten Stand.</string>
-    <string name="update_available">Skykeep %1$s ist verfügbar. Du hast %2$s.</string>
-    <string name="update_available_older">Skykeep %1$s ist verfügbar. Du hast eine ältere Version.</string>
+    <string name="update_up_to_date">iCloud Sync ist auf dem neuesten Stand.</string>
+    <string name="update_available">iCloud Sync %1$s ist verfügbar. Du hast %2$s.</string>
+    <string name="update_available_older">iCloud Sync %1$s ist verfügbar. Du hast eine ältere Version.</string>
     <string name="update_mobile_data_title">Über mobile Daten laden?</string>
-    <string name="update_mobile_data_text">Skykeep %1$s ist %2$s groß. Du bist nicht im WLAN, daher kann das dein Datenvolumen nutzen.</string>
+    <string name="update_mobile_data_text">iCloud Sync %1$s ist %2$s groß. Du bist nicht im WLAN, daher kann das dein Datenvolumen nutzen.</string>
     <string name="update_download">Laden</string>
-    <string name="update_needs_permission">Erlaube Skykeep in den Android-Einstellungen, Apps zu installieren, um zu aktualisieren. Android fragt dich trotzdem vor jeder Installation.</string>
-    <string name="update_downloading">Skykeep %1$s wird geladen: %2$s von %3$s.</string>
-    <string name="update_installing">Bestätige im Android-Dialog. Skykeep öffnet sich dann als %1$s, mit allem so, wie du es verlassen hast.</string>
-    <string name="update_confirm">Skykeep %1$s ist geladen und geprüft und bereit zur Installation.</string>
+    <string name="update_needs_permission">Erlaube iCloud Sync in den Android-Einstellungen, Apps zu installieren, um zu aktualisieren. Android fragt dich trotzdem vor jeder Installation.</string>
+    <string name="update_downloading">iCloud Sync %1$s wird geladen: %2$s von %3$s.</string>
+    <string name="update_installing">Bestätige im Android-Dialog. iCloud Sync öffnet sich dann als %1$s, mit allem so, wie du es verlassen hast.</string>
+    <string name="update_confirm">iCloud Sync %1$s ist geladen und geprüft und bereit zur Installation.</string>
     <string name="update_update">Aktualisieren</string>
     <string name="update_open_settings">Einstellungen öffnen</string>
     <string name="update_install">Installieren</string>
@@ -474,15 +474,15 @@
     <string name="update_failed_no_apk">Die neueste Version hat noch keine Android-App. Versuch es später noch einmal.</string>
     <string name="update_failed_unreachable">GitHub war nicht erreichbar, um nach Updates zu suchen. Prüfe deine Verbindung und versuch es erneut.</string>
     <string name="update_failed_download">Der Download wurde nicht abgeschlossen. Prüfe deine Verbindung und versuch es erneut.</string>
-    <string name="update_failed_checksums">Die Prüfsummen dieser Version stimmen nicht, daher installiert Skykeep sie nicht. Versuch es später noch einmal.</string>
+    <string name="update_failed_checksums">Die Prüfsummen dieser Version stimmen nicht, daher installiert iCloud Sync sie nicht. Versuch es später noch einmal.</string>
     <string name="update_failed_damaged">Der Download wurde unterwegs beschädigt und deshalb nicht installiert. Versuch es erneut.</string>
     <string name="update_failed_save">Das Update konnte auf diesem Telefon nicht gespeichert werden. Gib Speicherplatz frei und versuch es erneut.</string>
     <string name="update_failed_start">Android konnte die Installation des Updates nicht starten. Versuch es erneut.</string>
     <string name="update_failed_space">Auf diesem Telefon ist nicht genug Platz für das Update. Gib Speicherplatz frei und versuch es erneut.</string>
-    <string name="update_failed_conflict">Android konnte das Update nicht über diese Skykeep-Kopie installieren.</string>
+    <string name="update_failed_conflict">Android konnte das Update nicht über diese iCloud Sync-Kopie installieren.</string>
     <string name="update_failed_install">Android hat das Update nicht installiert.</string>
     <string name="update_failed_unreadable">Der Download ist keine App, die Android lesen kann, und wurde deshalb nicht installiert.</string>
-    <string name="update_failed_test_build">Diese Skykeep-Kopie ist eine Testversion. Installiere das Update stattdessen von GitHub.</string>
+    <string name="update_failed_test_build">Diese iCloud Sync-Kopie ist eine Testversion. Installiere das Update stattdessen von GitHub.</string>
     <string name="update_failed_version">Der Download ist nicht die Version, die das Release nennt, und wurde deshalb nicht installiert.</string>
 
     <!-- Widgets, sync, alerts and backup -->
@@ -495,7 +495,7 @@
     <string name="widget_untitled_reminder">Neue Erinnerung</string>
     <string name="widget_new_reminder_title">Neue Erinnerung</string>
     <string name="widget_add_reminder">Erinnerung hinzufügen</string>
-    <string name="widget_reminders_signed_out">Melde dich bei Skykeep an, um deine iCloud-Erinnerungen zu sehen.</string>
+    <string name="widget_reminders_signed_out">Melde dich bei iCloud Sync an, um deine iCloud-Erinnerungen zu sehen.</string>
     <string name="widget_nothing_due_today">Heute nichts fällig</string>
     <string name="widget_no_reminders">Keine Erinnerungen</string>
     <string name="widget_tap_plus">Tippe auf +, um eine hinzuzufügen.</string>
@@ -505,8 +505,8 @@
     </plurals>
     <string name="widget_complete_reminder">%1$s erledigen</string>
     <string name="widget_due_repeats">%1$s · Wiederholt</string>
-    <string name="widget_open_skykeep">Skykeep öffnen</string>
-    <string name="widget_sign_in_title">Bei Skykeep anmelden</string>
+    <string name="widget_open_skykeep">iCloud Sync öffnen</string>
+    <string name="widget_sign_in_title">Bei iCloud Sync anmelden</string>
     <string name="widget_sign_in_for_reminders">Für Erinnerungen anmelden</string>
     <plurals name="widget_open_count">
     <item quantity="one">%1$d offen</item>
@@ -519,7 +519,7 @@
     <string name="widget_new_event">Neues Ereignis</string>
     <string name="widget_agenda_signed_out">Deine synchronisierten iCloud-Ereignisse erscheinen hier.</string>
     <string name="widget_calendar_access_title">Kalenderzugriff nötig</string>
-    <string name="widget_calendar_access_text">Erlaube Kalender in Skykeep, damit deine Ereignisse hier erscheinen.</string>
+    <string name="widget_calendar_access_text">Erlaube Kalender in iCloud Sync, damit deine Ereignisse hier erscheinen.</string>
     <string name="widget_no_upcoming">Keine anstehenden Ereignisse</string>
     <string name="widget_nothing_scheduled">In den nächsten 7 Tagen ist nichts geplant.</string>
     <string name="widget_choose_list">Erinnerungsliste wählen</string>
@@ -527,9 +527,9 @@
     <string name="widget_my_lists">Meine Listen</string>
     <string name="widget_save_failed">Die Erinnerung konnte nicht gesichert werden.</string>
     <string name="widget_loading_lists">Listen werden geladen …</string>
-    <string name="widget_quick_signed_out">Öffne Skykeep und melde dich bei deinem iCloud-Account an, bevor du Erinnerungen über ein Widget hinzufügst.</string>
+    <string name="widget_quick_signed_out">Öffne iCloud Sync und melde dich bei deinem iCloud-Account an, bevor du Erinnerungen über ein Widget hinzufügst.</string>
     <string name="widget_no_lists">Noch keine Erinnerungslisten</string>
-    <string name="widget_no_lists_text">Öffne Skykeep einmal, damit deine iCloud-Erinnerungslisten fertig synchronisiert werden.</string>
+    <string name="widget_no_lists_text">Öffne iCloud Sync einmal, damit deine iCloud-Erinnerungslisten fertig synchronisiert werden.</string>
     <string name="widget_hide_notes">Notizen ausblenden</string>
     <string name="widget_add_notes">Notizen hinzufügen</string>
     <string name="widget_title_placeholder">Woran möchtest du denken?</string>
@@ -557,12 +557,12 @@
     <string name="widget_preview_open_summary">Alle · 8 offen</string>
 
     <string name="sync_channel_syncing">Synchronisierung</string>
-    <string name="sync_channel_syncing_description">Wird angezeigt, während Skykeep mit iCloud synchronisiert, nur wenn Android danach fragt</string>
+    <string name="sync_channel_syncing_description">Wird angezeigt, während iCloud Sync mit iCloud synchronisiert, nur wenn Android danach fragt</string>
     <string name="sync_channel_transfers">Uploads und Downloads</string>
     <string name="sync_channel_transfers_description">An dein iPhone gesendete Dateien und wie es lief</string>
     <string name="sync_channel_account">Dein Account</string>
-    <string name="sync_channel_account_description">Wenn du dich erneut anmelden musst, damit Skykeep weiter synchronisiert</string>
-    <string name="sync_signed_out_title">Melde dich erneut bei Skykeep an, um weiter zu synchronisieren</string>
+    <string name="sync_channel_account_description">Wenn du dich erneut anmelden musst, damit iCloud Sync weiter synchronisiert</string>
+    <string name="sync_signed_out_title">Melde dich erneut bei iCloud Sync an, um weiter zu synchronisieren</string>
     <string name="sync_signed_out_text">Alles auf diesem Telefon ist noch da.</string>
     <string name="sync_foreground">Synchronisierung mit iCloud</string>
     <string name="alert_channel_description">Deine iCloud-Erinnerungen, wenn sie fällig sind</string>
@@ -642,16 +642,16 @@
     <string name="sync_event_repeat_refused">%1$s Ändere die Wiederholung in eine, die iCloud speichern kann, dann wird es gesendet.</string>
     <string name="sync_event_not_icloud">Der Kalender dieses Ereignisses ist kein iCloud-Kalender.</string>
     <string name="signout_calendar_copy">%1$s (Kopie)</string>
-    <!-- The launcher entries' names (AndroidManifest.xml): with Skykeep first, as on the desktop,
+    <!-- The launcher entries' names (AndroidManifest.xml): with iCloud Sync first, as on the desktop,
          so they aren't mistaken for other apps called Photos or Drive. -->
-    <string name="launcher_notes">Skykeep Notizen</string>
-    <string name="launcher_reminders">Skykeep Erinnerungen</string>
-    <string name="launcher_photos">Skykeep Fotos</string>
-    <string name="launcher_drive">Skykeep Drive</string>
+    <string name="launcher_notes">iCloud Sync Notizen</string>
+    <string name="launcher_reminders">iCloud Sync Erinnerungen</string>
+    <string name="launcher_photos">iCloud Sync Fotos</string>
+    <string name="launcher_drive">iCloud Sync Drive</string>
 
     <!-- Settings › Report a Problem (ui/ReportPage.kt, ui/ProblemReport.kt) -->
     <string name="report_title">Problem melden</string>
-    <string name="report_area">Bereich von Skykeep</string>
+    <string name="report_area">Bereich von iCloud Sync</string>
     <string name="report_area_notes">Notizen</string>
     <string name="report_area_reminders">Erinnerungen</string>
     <string name="report_area_calendar">Kalender</string>
@@ -666,7 +666,7 @@
     <string name="report_summary">Was ist passiert</string>
     <string name="report_summary_placeholder">In einem Satz</string>
     <string name="report_record_title">Aufzeichnen, während du es nachstellst</string>
-    <string name="report_record_hint">Skykeep notiert bis zu 30 Minuten lang, was es iCloud fragt und was zurückkommt, nie deine Daten.</string>
+    <string name="report_record_hint">iCloud Sync notiert bis zu 30 Minuten lang, was es iCloud fragt und was zurückkommt, nie deine Daten.</string>
     <string name="report_record">Aufzeichnen</string>
     <string name="report_recording">Aufzeichnung für einen Bericht</string>
     <string name="report_stop">Stoppen</string>
