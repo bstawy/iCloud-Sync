@@ -18,7 +18,7 @@ class OutcomeSignInTest {
 
   /** Recorded in German, where the words say nothing a match on English could find. */
   private fun ended(okAt: Long) =
-    Outcome.Last(at = now, ok = false, said = "Melde dich erneut bei Skykeep an", okAt = okAt, signIn = true)
+    Outcome.Last(at = now, ok = false, said = "Melde dich erneut bei iCloud Sync an", okAt = okAt, signIn = true)
 
   @Test fun anEndedSessionAsksForSignInInAnyLanguage() {
     assertTrue(ended(okAt = now - 72 * hour).asksSignIn())

@@ -25,9 +25,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag, e.g. v0.1.63-icloud.1"
+        description: "Release tag, e.g. v0.2.1-icloud.1"
         type: string
-        default: "v0.1.63-icloud.1"
+        default: "v0.2.1-icloud.1"
 
 permissions:
   contents: write

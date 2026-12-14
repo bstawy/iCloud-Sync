@@ -48,7 +48,7 @@ class ProblemReportTest {
 
   @Test fun packagesAndVersionsAreNotFiles() {
     for (kept in listOf(
-      "installer org.fdroid.fdroid", "opened com.google.android.documentsui", "Skykeep 0.1.58 (158)",
+      "installer org.fdroid.fdroid", "opened com.google.android.documentsui", "iCloud Sync 0.1.58 (158)",
       "java.io.IOException: ENOSPC", "\tat dalvik.system.NativeStart.main(Native Method)", "→ GET p123-ckdatabasews.icloud.com",
     )) assertEquals(kept, scrub.text(kept))
     // Someone's own server is theirs: its name is hashed, its path too.

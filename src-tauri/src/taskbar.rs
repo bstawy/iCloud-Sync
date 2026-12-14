@@ -3,7 +3,7 @@
 //! tasks — New Note, New Reminder, New Event, and the six apps.
 //!
 //! Windows groups windows by AppUserModelID. The process says Skykeep's, the identifier, which
-//! the installer stamps on the "Skykeep" Start-menu shortcut; each app's window says its own,
+//! the installer stamps on the "iCloud Sync" Start-menu shortcut; each app's window says its own,
 //! `<identifier>.Notes` and so on — Microsoft's "SubProduct", a separate taskbar button per
 //! subapplication — which the installer stamps on that app's own shortcut
 //! (packaging/windows). A window with the same ID as a shortcut is pinned as that shortcut;
@@ -63,7 +63,7 @@ pub fn claim(identifier: &str) {
     // SAFETY: a plain call with a valid, NUL-terminated string the shell copies.
     if let Err(e) = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(id.as_str())) }
     {
-        quiet!("the taskbar was not told Skykeep's app ID: {e}");
+        quiet!("the taskbar was not told iCloud Sync's app ID: {e}");
     }
     std::thread::spawn(|| {
         // SAFETY: this thread's own apartment, entered and left here; every COM object is
@@ -195,7 +195,7 @@ fn link(exe: &str, task: &Task) -> windows::core::Result<IShellLinkW> {
 }
 
 /// An app's window given its own taskbar button: its ID, and how to start it again when it is
-/// pinned (`skykeep --app notes`, named "Skykeep Notes", with Skykeep's icon). Called once the
+/// pinned (`skykeep --app notes`, named "iCloud Notes", with Skykeep's icon). Called once the
 /// window exists and before it is first shown; done on the main thread, the window's own.
 pub fn name_window(window: &tauri::WebviewWindow, key: &str) {
     let (Some(id), Some(exe)) = (app_id(key), exe()) else {

@@ -131,7 +131,7 @@ mod tests {
     fn a_url_must_be_https_to_a_release_host_by_name() {
         let ok = |u: &str| url_is_release(&reqwest::Url::parse(u).unwrap());
         assert!(ok(
-            "https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/latest.json"
+            "https://github.com/bstawy/iCloud-Sync/releases/latest/download/latest.json"
         ));
         assert!(ok(
             "https://release-assets.githubusercontent.com/github-production-release-asset/1/2"

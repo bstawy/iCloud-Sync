@@ -855,6 +855,13 @@ fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
     }
 }
 
+/// Whether a Skykeep is running under `id`: a launch now is handed to it (`at_launch`), so it
+/// is no start of its own (rollback.rs).
+#[cfg(windows)]
+pub fn running(id: &str) -> bool {
+    instance::running(id)
+}
+
 /// Whether a Skykeep is running under an identifier, and handing a launch to it: the same
 /// channel tauri-plugin-single-instance listens on, so the running one opens what was asked
 /// for (`--app notes`, a file) exactly as it would for a launch under its own identifier.
@@ -1418,7 +1425,7 @@ mod tests {
         let h = home();
         let dir = h.roots.autostart.clone().unwrap();
         fs::create_dir_all(&dir).unwrap();
-        let entry = "[Desktop Entry]\nType=Application\nName=Skykeep\nExec=\"/opt/Skykeep.AppImage\" --background\nIcon=dev.quince.client\nX-GNOME-Autostart-enabled=true\n";
+        let entry = "[Desktop Entry]\nType=Application\nName=iCloud Sync\nExec=\"/opt/Skykeep.AppImage\" --background\nIcon=dev.quince.client\nX-GNOME-Autostart-enabled=true\n";
         fs::write(dir.join(format!("{OLD_ID}.desktop")), entry).unwrap();
         run(&h.roots, IDS, &Mover::default());
         assert!(!dir.join(format!("{OLD_ID}.desktop")).exists());

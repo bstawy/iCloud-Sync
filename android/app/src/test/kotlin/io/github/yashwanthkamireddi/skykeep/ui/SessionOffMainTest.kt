@@ -9,7 +9,7 @@ import org.junit.Test
  * it asks Apple about it (`Account::reopen` on opening, behind Home; `ensure_session` before every
  * background sync: up to 15 s to connect and 60 s to answer), so a call that reads it from a
  * `remember { }` waits for the network on the main thread. Home's Apple ID was read that way:
- * Home froze on every opening on a slow network, long enough for "Skykeep isn't responding".
+ * Home froze on every opening on a slow network, long enough for "iCloud Sync isn't responding".
  */
 class SessionOffMainTest {
   /** The engine's calls that wait on the session (quince-mobile's `self.client()`). */

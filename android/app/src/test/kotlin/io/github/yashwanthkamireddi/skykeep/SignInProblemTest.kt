@@ -12,7 +12,7 @@ import uniffi.quince_mobile.InternalException
  * Skykeep mid sign-in.
  */
 class SignInProblemTest {
-  private val fault = "Skykeep couldn't finish signing in. Try again."
+  private val fault = "iCloud Sync couldn't finish signing in. Try again."
 
   @Test fun applesWordsAreSaid() {
     assertEquals("Your Apple Account or password was entered incorrectly.", signInProblem(EngineException.Failed("Your Apple Account or password was entered incorrectly."), fault))

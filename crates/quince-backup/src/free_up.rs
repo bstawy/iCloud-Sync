@@ -608,7 +608,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("skykeep-ck-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("f");
-        std::fs::write(&path, b"Skykeep checksum test\n").unwrap();
+        std::fs::write(&path, b"iCloud Sync checksum test\n").unwrap();
         assert_eq!(
             checksum(&path, 22).as_deref(),
             Some("AToxVpkA9W6LtiWO0MAWAP87Zggm")
@@ -651,7 +651,7 @@ mod tests {
     fn a_photo_leaves_only_when_every_file_is_the_same_as_apples() {
         let dir = std::env::temp_dir().join(format!("skykeep-judge-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.jpg"), b"Skykeep checksum test\n").unwrap();
+        std::fs::write(dir.join("a.jpg"), b"iCloud Sync checksum test\n").unwrap();
         std::fs::write(dir.join("a.mov"), b"").unwrap();
         let (still, video) = (
             (22, "AToxVpkA9W6LtiWO0MAWAP87Zggm"),

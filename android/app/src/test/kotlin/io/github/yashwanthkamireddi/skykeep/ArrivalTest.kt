@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * How MainActivity reads an intent, the same for one that starts it and one that reaches it open
  * (singleTop since the launcher entries, #378: a notification's intent then arrives through
- * onNewIntent, which read only widgets and launcher entries, so "Sign in to Skykeep again"
+ * onNewIntent, which read only widgets and launcher entries, so "Sign in to iCloud Sync again"
  * tapped with Skykeep open did nothing).
  */
 class ArrivalTest {

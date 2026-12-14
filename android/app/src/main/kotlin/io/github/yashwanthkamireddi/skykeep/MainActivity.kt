@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
   private var widgetLaunch by mutableStateOf<WidgetLaunchTarget?>(null)
   private var appLaunch by mutableStateOf<AppLaunch?>(null)
 
-  /** "Sign in to Skykeep again" was tapped, and when: each tap is its own, read once. */
+  /** "Sign in to iCloud Sync again" was tapped, and when: each tap is its own, read once. */
   private var signInAsk by mutableStateOf<Long?>(null)
 
   /**
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
               a to a.hasSession()
             }
             engine = a
-            // Opened from "Sign in to Skykeep again": Apple ended the session, so sign-in is
+            // Opened from "Sign in to iCloud Sync again": Apple ended the session, so sign-in is
             // where the person is going, whatever is kept.
             val signInAsked = askedToSignIn(a)
             stage = when {
@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
               WidgetUpdates.scheduleAll(applicationContext)
             }
           }
-          // "Sign in to Skykeep again" tapped with Skykeep already open (it reaches the open
+          // "Sign in to iCloud Sync again" tapped with Skykeep already open (it reaches the open
           // screen through onNewIntent), or while it was starting: read once it has started.
           LaunchedEffect(signInAsk, stage == Stage.Starting) {
             val a = engine ?: return@LaunchedEffect
@@ -170,6 +170,12 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  /** Leaving the screen locks every locked note opened, as Notes does when it closes. */
+  override fun onStop() {
+    super.onStop()
+    if (!isChangingConfigurations) Engine.lockNotes()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
@@ -191,11 +197,13 @@ class MainActivity : ComponentActivity() {
     if (asked.signIn) signInAsk = System.nanoTime()
     // Skykeep's own entry, or nothing asked: the person stays where they were.
     asked.app?.let { appLaunch = AppLaunch(it) }
+    // A launcher shortcut (long-press the icon), read once as an app's entry is.
+    if (!rebuilt) io.github.yashwanthkamireddi.skykeep.ui.shortcutLaunch(intent?.action)?.let { appLaunch = it }
     asked.widget?.let { widgetLaunch = it }
   }
 
   /**
-   * Whether a tap on "Sign in to Skykeep again" is waiting and still true: Apple ended this
+   * Whether a tap on "Sign in to iCloud Sync again" is waiting and still true: Apple ended this
    * account's session and nobody has signed in since. An old notification tapped after signing
    * in again opens the library as usual. Each tap is read once.
    */
@@ -211,7 +219,7 @@ internal data class Arrival(val signIn: Boolean, val app: String?, val widget: W
 
 /**
  * What to act on in an intent, whether it started MainActivity or reached it open: `signIn` (the
- * notification's "Sign in to Skykeep again"), `app` (an app's own launcher entry), `widget` (a
+ * notification's "Sign in to iCloud Sync again"), `app` (an app's own launcher entry), `widget` (a
  * Reminders widget's list or reminder). An activity Android rebuilt (a rotation, or back from
  * Recents after the process was let go) still holds the intent it was first opened with: an app's
  * entry or a widget's target is not read again, so the tab the person moved to since is kept;

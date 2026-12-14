@@ -5,7 +5,7 @@
       "id": "LGPL-3.0-only",
       "name": "GNU Lesser General Public License v3.0",
       "users": ["libde265 (Windows build)", "libheif 1.23.7 (Windows build)"],
-      "notice": "libheif: Copyright (c) 2017-2020 Struktur AG; Copyright (c) 2017-2026 Dirk Farin. Source: https://github.com/strukturag/libheif/releases/tag/v1.23.7\n\nlibde265: Copyright (c) 2013-2014 Struktur AG; Copyright (c) 2013-2026 Dirk Farin. Source: https://github.com/strukturag/libde265\n\nBoth are built into the Windows build of Skykeep by vcpkg (https://github.com/microsoft/vcpkg, ports libheif and libde265) and linked statically. Skykeep's own source, under the GPL-3.0, is at https://github.com/YashwanthKamireddi/Skykeep, so the whole program can be rebuilt with a changed copy of either library. This licence adds to the GNU General Public License v3.0, which is shipped with them too.",
+      "notice": "libheif: Copyright (c) 2017-2020 Struktur AG; Copyright (c) 2017-2026 Dirk Farin. Source: https://github.com/strukturag/libheif/releases/tag/v1.23.7\n\nlibde265: Copyright (c) 2013-2014 Struktur AG; Copyright (c) 2013-2026 Dirk Farin. Source: https://github.com/strukturag/libde265\n\nBoth are built into the Windows build of iCloud Sync by vcpkg (https://github.com/microsoft/vcpkg, ports libheif and libde265) and linked statically. iCloud Sync's own source, under the GPL-3.0, is at https://github.com/bstawy/iCloud-Sync, so the whole program can be rebuilt with a changed copy of either library. This licence adds to the GNU General Public License v3.0, which is shipped with them too.",
       "file": "packaging/licences/LGPL-3.0.txt"
     },
     {
