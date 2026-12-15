@@ -225,7 +225,10 @@ jobs:
           add() {
             f=$(find dist -type f -name "$2" | head -n1)
             if [ -z "$f" ] || [ ! -s "$f.sig" ]; then echo "::warning::$1 is not in this release yet (its build did not pass)"; return; fi
-            platforms=$(jq --arg k "$1" --arg url "$base/$(basename "$f")" --rawfile sig "$f.sig" \
+            # GitHub normalizes spaces in release asset names to dots on
+            # upload ("iCloud Sync_..." becomes "iCloud.Sync_..."), so the
+            # updater URL must use the dot form or it 404s.
+            platforms=$(jq --arg k "$1" --arg url "$base/$(basename "$f" | tr ' ' '.')" --rawfile sig "$f.sig" \
               '. + {($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}' <<< "$platforms")
           }
           add windows-x86_64-nsis '*-setup.exe'
