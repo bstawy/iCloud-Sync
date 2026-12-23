@@ -712,12 +712,12 @@
     <string name="launcher_photos">iCloud Sync Fotos</string>
     <string name="launcher_drive">iCloud Sync Drive</string>
 =======
-    <string name="launcher_notes">Skykeep Notas</string>
-    <string name="launcher_reminders">Skykeep Recordatorios</string>
-    <string name="launcher_photos">Skykeep Fotos</string>
-    <string name="launcher_drive">Skykeep Drive</string>
+    <string name="launcher_notes">iCloud Sync Notas</string>
+    <string name="launcher_reminders">iCloud Sync Recordatorios</string>
+    <string name="launcher_photos">iCloud Sync Fotos</string>
+    <string name="launcher_drive">iCloud Sync Drive</string>
     <string name="launcher_each">Mostrar cada app en el cajón de apps</string>
-    <string name="launcher_each_detail">Desactivado: solo queda el icono de Skykeep, con todas las apps dentro.</string>
+    <string name="launcher_each_detail">Desactivado: solo queda el icono de iCloud Sync, con todas las apps dentro.</string>
 >>>>>>> upstream/main
 
     <!-- Settings › Report a Problem (ui/ReportPage.kt, ui/ProblemReport.kt) -->

@@ -669,12 +669,12 @@
     <string name="launcher_photos">iCloud Sync Photos</string>
     <string name="launcher_drive">iCloud Sync Drive</string>
 =======
-    <string name="launcher_notes">Skykeep Notes</string>
-    <string name="launcher_reminders">Skykeep Rappels</string>
-    <string name="launcher_photos">Skykeep Photos</string>
-    <string name="launcher_drive">Skykeep Drive</string>
+    <string name="launcher_notes">iCloud Sync Notes</string>
+    <string name="launcher_reminders">iCloud Sync Rappels</string>
+    <string name="launcher_photos">iCloud Sync Photos</string>
+    <string name="launcher_drive">iCloud Sync Drive</string>
     <string name="launcher_each">Afficher chaque app dans le tiroir d’apps</string>
-    <string name="launcher_each_detail">Désactivé : seule l’icône de Skykeep reste, avec chaque app à l’intérieur.</string>
+    <string name="launcher_each_detail">Désactivé : seule l’icône de iCloud Sync reste, avec chaque app à l’intérieur.</string>
 >>>>>>> upstream/main
 
     <!-- Settings › Report a Problem (ui/ReportPage.kt, ui/ProblemReport.kt) -->
