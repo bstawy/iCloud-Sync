@@ -221,7 +221,7 @@ export const api = {
   /** What waits to reach Apple, and what Apple turned down. */
   outboxStatus: () => invoke<OutboxStatus>("outbox_status"),
   /** What the network lock lets Skykeep reach: Apple's domains, and each subscribed calendar's host. */
-  networkReach: () => invoke<{ accounts: string[]; apple: string[]; subscribed: string[]; updates: string[] }>("network_reach"),
+  networkReach: () => invoke<{ accounts: string[]; apple: string[]; subscribed: string[]; updates: string[]; iphone: string[] }>("network_reach"),
   /** Skykeep's own updates, as this window shows them (updates.rs). */
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   /** Check for Updates, from Settings: a failure is said. */
@@ -298,6 +298,9 @@ export const api = {
   driveFolderStatus: () => invoke<DriveFolder>("drive_folder_status"),
   driveFolderSet: (on: boolean) => invoke<DriveFolder>("drive_folder_set", { on }),
   driveFolderOpen: () => invoke<void>("drive_folder_open"),
+  /** The folder moved to (or, while off, set to go in) a folder just chosen in the dialog. */
+  driveFolderMove: (path: string) => invoke<DriveFolder>("drive_folder_move", { path }),
+  photosFolderMove: (path: string) => invoke<DriveFolder>("photos_folder_move", { path }),
   /** The iCloud Photos folder on this computer: the same, for photos (read-only for now). */
   photosFolderStatus: () => invoke<DriveFolder>("photos_folder_status"),
   /** What the iCloud Drive folder keeps on this computer; null while the folder is off. */
@@ -1318,6 +1321,10 @@ export type DriveFolder = {
   waiting?: { files: number; sending: number; failure: string | null; held?: number } | null;
   /** False where this system cannot have the folder yet (Windows): the row is not shown. */
   available: boolean;
+  /** Whether the person chose its place (not the home folder). */
+  chosen?: boolean;
+  /** Where it was before it moved, when files downloaded there were left behind. */
+  left?: string | null;
 };
 
 /** How much room the local copy takes on this computer, in bytes on disk (src-tauri/src/settings.rs). */
@@ -1594,6 +1601,12 @@ export const remindersApi = {
     invoke<ReminderSection>("reminder_section_create", { listGuid, title }),
   sectionRename: (guid: string, title: string) =>
     invoke<void>("reminder_section_rename", { guid, title }),
+  /** A section and every reminder in it deleted, as on the iPhone. */
+  sectionDelete: (listGuid: string, guid: string) =>
+    invoke<void>("reminder_section_delete", { listGuid, guid }),
+  /** The list's sections in this order, first to last. */
+  sectionsOrder: (listGuid: string, ordered: string[]) =>
+    invoke<void>("reminder_sections_order", { listGuid, ordered }),
   /** Into a section of its list, or out of every one with null. */
   sectionMove: (listGuid: string, guid: string, section: string | null) =>
     invoke<void>("reminder_section_move", { listGuid, guid, section }),
@@ -1620,6 +1633,9 @@ export const notesLockApi = {
   /** Add the file at `path` at `atOffset` (UTF-16 units of `base`, the text on screen). */
   /** A small picture of a file about to be added (empty for one that is not a picture). */
   noteAttachPreview: (path: string) => invoke<ArrayBuffer>("note_attach_preview", { path }),
+  /** A pasted picture's bytes kept as a file of its own, ready to add as `noteAttachFile` adds
+   *  any file: answers its path, granted for reading. Refused for anything but a picture. */
+  notePastePicture: (bytes: Uint8Array) => invoke<string>("note_paste_picture", bytes),
   noteAttachFile: (guid: string, path: string, atOffset: number, base: string | null) =>
     invoke<NoteAttached>("note_attach_file", { guid, path, atOffset, base }),
   /**
@@ -1857,3 +1873,46 @@ export const davApi = {
 
 /** An address book of an account other than iCloud. Its cards' guids begin with its own. */
 export type DavBook = { guid: string; account: string; title: string };
+
+/** The iPhone on this computer (src-tauri/src/phone.rs): its notifications over Bluetooth. */
+export type PhoneStatus = "noBluetooth" | "notPaired" | "pairing" | "away" | "connecting" | "needsSharing" | "live" | "recovering";
+export type PhoneView = {
+  supported: boolean;
+  enabled: boolean;
+  status: PhoneStatus | "";
+  name: string | null;
+  battery: number | null;
+  /** While pairing: the code to compare with the iPhone's. */
+  code: string | null;
+  /** Installed as a Snap: Bluetooth needs `snap connect skykeep:bluez` once. */
+  snap: boolean;
+  /** What notifications say is shown (Show Previews); off, only the app's name. */
+  previews: boolean;
+  /** Files from the iPhone through iCloud Drive are saved into Downloads. */
+  inbox: boolean;
+  /** Shown only once proven on real hardware (phone.rs `proven`). */
+  filesShown: boolean;
+  forgetShown: boolean;
+  powerShown: boolean;
+  /** The iCloud Drive folder they are saved into on the iPhone: "To <this computer>". */
+  inboxFolder: string;
+};
+/** An iPhone app that has notified here, and whether it may (Settings › iPhone). */
+export type PhoneApp = { id: string; name: string; allowed: boolean; icon: string | null };
+/** The message a Reply window answers (phone.rs `phone_reply_info`). */
+export type ReplyView = { from: string; said: string; face: string | null };
+export const phoneApi = {
+  view: () => invoke<PhoneView>("phone_view"),
+  setEnabled: (on: boolean) => invoke<PhoneView>("phone_set_enabled", { on }),
+  pair: () => invoke<void>("phone_pair"),
+  cancelPair: () => invoke<void>("phone_cancel_pair"),
+  setInbox: (on: boolean) => invoke<PhoneView>("phone_inbox_set_enabled", { on }),
+  apps: () => invoke<PhoneApp[]>("phone_apps"),
+  setPreviews: (on: boolean) => invoke<PhoneView>("phone_set_previews", { on }),
+  forget: () => invoke<void>("phone_forget"),
+  bluetoothOn: () => invoke<void>("phone_bluetooth_on"),
+  replyInfo: (key: string) => invoke<ReplyView>("phone_reply_info", { key }),
+  replySend: (key: string, text: string) => invoke<void>("phone_reply_send", { key, text }),
+  replyClose: () => invoke<void>("phone_reply_close"),
+  setAppAllowed: (id: string, allowed: boolean) => invoke<PhoneApp[]>("phone_app_set_allowed", { id, allowed }),
+};

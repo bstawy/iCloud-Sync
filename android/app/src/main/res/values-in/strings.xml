@@ -350,6 +350,7 @@
     <string name="photos_span">%1$s – %2$s</string>
     <string name="photos_show_hidden">Tampilkan yang Tersembunyi</string>
     <string name="photos_show_hidden_detail">Foto tersembunyi tetap tersembunyi sampai Anda membukanya.</string>
+    <string name="photos_hidden_needs_lock">Atur kunci layar di ponsel ini untuk membuka Tersembunyi.</string>
     <string name="photos_upload_unreadable">Item ini tidak dapat dibaca untuk diunggah.</string>
     <string name="photos_upload_without_names">Mengunggah tanpa nama asli dan lokasinya.</string>
     <string name="photos_upload_without_places">Mengunggah tanpa lokasi pengambilannya.</string>
@@ -619,10 +620,19 @@
     <string name="signout_calendar_copy">%1$s (salinan)</string>
     <!-- The launcher entries' names (AndroidManifest.xml): with iCloud Sync first, as on the desktop,
          so they aren't mistaken for other apps called Photos or Drive. -->
+<<<<<<< HEAD
     <string name="launcher_notes">iCloud Sync Catatan</string>
     <string name="launcher_reminders">iCloud Sync Pengingat</string>
     <string name="launcher_photos">iCloud Sync Foto</string>
     <string name="launcher_drive">iCloud Sync Drive</string>
+=======
+    <string name="launcher_notes">Skykeep Catatan</string>
+    <string name="launcher_reminders">Skykeep Pengingat</string>
+    <string name="launcher_photos">Skykeep Foto</string>
+    <string name="launcher_drive">Skykeep Drive</string>
+    <string name="launcher_each">Tampilkan setiap aplikasi di laci aplikasi</string>
+    <string name="launcher_each_detail">Nonaktif: hanya ikon Skykeep yang tersisa, dengan setiap aplikasi di dalamnya.</string>
+>>>>>>> upstream/main
 
     <!-- Settings › Report a Problem (ui/ReportPage.kt, ui/ProblemReport.kt) -->
     <string name="report_title">Laporkan Masalah</string>

@@ -95,16 +95,33 @@ pub async fn watch(app: tauri::AppHandle, client: Arc<Mutex<Client>>) {
         backoff = match result {
             Ok(()) => None,
             Err(e) => {
-                let next = backoff.map_or(Duration::from_secs(5), |b| {
+                let doubled = backoff.map_or(Duration::from_secs(5), |b| {
                     (b * 2).min(Duration::from_secs(5 * 60))
                 });
+                // Apple asking for a wait is given at least that wait (an hour at most).
+                let next = match &e {
+                    Error::Busy(Some(asked)) => {
+                        doubled.max((*asked).min(Duration::from_secs(3600)))
+                    }
+                    _ => doubled,
+                };
                 if backoff.is_none() {
                     quiet!("drive watch: {e}; trying again in {}s", next.as_secs());
                 }
                 Some(next)
             }
         };
-        let wait = backoff.unwrap_or_else(|| poll_every(presence_for(&app, DRIVE_WINDOWS)));
+        let wait = backoff.unwrap_or_else(|| {
+            let every = poll_every(presence_for(&app, DRIVE_WINDOWS));
+            // Files sent from the iPhone are waited for (phone_inbox.rs): asked more often.
+            #[cfg(any(target_os = "linux", windows))]
+            let every = if crate::phone_inbox::is_on() {
+                every.min(crate::power::pace(crate::phone_inbox::LOOK_EVERY, false))
+            } else {
+                every
+            };
+            every
+        });
         sleep_or_wake(wait, &mut woken).await;
     }
 }

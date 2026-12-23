@@ -5,7 +5,8 @@ import { ConfirmSheet } from "../components/Confirm";
 import { toast, toastSaved, useErrorToast } from "../components/Toast";
 import { Progress } from "../components/Spinner";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Archive, ArrowDownCircle, Bell, House, Laptop, Plug, Settings as Gear, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Archive, ArrowDownCircle, Bell, House, Laptop, Plug, Settings as Gear, ShieldCheck, Smartphone, type LucideIcon } from "lucide-react";
+import { IPhonePane } from "../components/IPhonePane";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { pickOpen } from "../lib/pick";
@@ -177,6 +178,7 @@ function FolderRow({
   line,
   onOpen,
   onSet,
+  onMove,
   unread,
 }: {
   app: string;
@@ -189,6 +191,8 @@ function FolderRow({
   line: (f: DriveFolder) => string;
   onOpen: () => Promise<unknown>;
   onSet: (on: boolean) => void;
+  /** Choose where it goes: set in advance while off, moved there (and on again) while on. */
+  onMove: () => void;
 }) {
   const { t } = useI18n();
   // Why the folder could not be opened, said on its own row until it is tried again.
@@ -200,10 +204,21 @@ function FolderRow({
       <AppMark app={app} />
       <span className="settings-label settings-stack">
         {label}
-        <span className={`settings-hint${trouble ? " is-trouble" : ""}`} title={folder?.on ? folder.path : undefined}>
-          {problem ?? (folder?.on ? line(folder) : off)}
+        <span className={`settings-hint${trouble ? " is-trouble" : ""}`} title={folder?.on || folder?.chosen ? folder.path : undefined}>
+          {problem ?? (folder?.on ? line(folder) : folder?.chosen ? t("settings.folderGoesIn", { path: folder.path }) : off)}
         </span>
+        {folder?.left && <span className="settings-hint">{t("settings.folderLeftAt", { path: folder.left })}</span>}
       </span>
+      <button
+        className="quiet"
+        disabled={!folder || busy}
+        onClick={() => {
+          setOpenFailed(null);
+          onMove();
+        }}
+      >
+        {folder?.on ? t("settings.changeFolder") : t("settings.chooseFolder")}
+      </button>
       {folder?.on && (
         <button
           className="quiet"
@@ -799,6 +814,26 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
       .finally(() => busy(false));
   };
 
+  // Where a folder goes: chosen in the system's dialog, then set (off) or moved to (on). A place
+  // it can't have is refused with the reason on its row, and the folder stays where it was.
+  const moveFolder = async (
+    current: DriveFolder,
+    title: string,
+    put: (f: DriveFolder) => void,
+    busy: (b: boolean) => void,
+    ask: (path: string) => Promise<DriveFolder>,
+  ) => {
+    const picked = await pickOpen({ directory: true, title }).catch((e) => {
+      put({ ...current, problem: messageOf(e) });
+      return null;
+    });
+    if (!picked) return;
+    busy(true);
+    await ask(picked[0])
+      .then(put, (e) => put({ ...current, problem: messageOf(e) }))
+      .finally(() => busy(false));
+  };
+
   const clearPictures = () => {
     if (!local) return;
     const before = local.total;
@@ -827,6 +862,7 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
       { id: "computer", label: t("settings.thisComputer") },
     ],
     [
+      { id: "iphone", label: t("phone.title") },
       { id: "notifications", label: t("settings.notifications") },
       { id: "connections", label: t("connections.title") },
       { id: "general", label: t("settings.general") },
@@ -988,6 +1024,10 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
                     onOpen={api.driveFolderOpen}
                     unread={folderUnread}
                     onSet={(on) => folder && setFolderOn(folder, on, setFolder, setFolderBusy, api.driveFolderSet)}
+                    onMove={() =>
+                      folder &&
+                      void moveFolder(folder, t("settings.chooseDriveFolderPlace"), setFolder, setFolderBusy, api.driveFolderMove)
+                    }
                   />
                 )}
                 {showPhotos && (
@@ -1002,6 +1042,16 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
                     unread={photosFolderUnread}
                     onSet={(on) =>
                       photosFolder && setFolderOn(photosFolder, on, setPhotosFolder, setPhotosBusy, api.photosFolderSet)
+                    }
+                    onMove={() =>
+                      photosFolder &&
+                      void moveFolder(
+                        photosFolder,
+                        t("settings.choosePhotosFolderPlace"),
+                        setPhotosFolder,
+                        setPhotosBusy,
+                        api.photosFolderMove,
+                      )
                     }
                   />
                 )}
@@ -1024,6 +1074,9 @@ export function SettingsView({ onSignOut }: { onSignOut: (keep: boolean) => Prom
             </div>
             <Downloaded />
           </Pane>
+        <Pane id="iphone" shown={pane === "iphone"} title={t("phone.title")}>
+            <IPhonePane />
+        </Pane>
         <Pane id="notifications" shown={pane === "notifications"} title={t("settings.notifications")}>
             <div className="settings-group">
               {(
@@ -1277,12 +1330,13 @@ function AppMark({ app }: { app: string }) {
   return src ? <img className="prefs-app-icon" src={src} alt="" draggable={false} /> : null;
 }
 
-type PaneId = "home" | "backup" | "computer" | "notifications" | "connections" | "general" | "privacy" | "updates";
+type PaneId = "home" | "backup" | "computer" | "iphone" | "notifications" | "connections" | "general" | "privacy" | "updates";
 
 /** Each section's mark in the sidebar: one plain glyph, as a Mac's own sidebars have them. */
 const TILES: Record<Exclude<PaneId, "home">, LucideIcon> = {
   backup: Archive,
   computer: Laptop,
+  iphone: Smartphone,
   notifications: Bell,
   connections: Plug,
   general: Gear,
@@ -1658,7 +1712,7 @@ function AlternateCalendarRow() {
   );
 }
 
-type Reach = { accounts: string[]; apple: string[]; subscribed: string[]; updates: string[] };
+type Reach = { accounts: string[]; apple: string[]; subscribed: string[]; updates: string[]; iphone: string[] };
 
 /** What Skykeep can reach, as its network locks hold it (`network_reach`). */
 function useReach(): Reach | null {
@@ -1728,6 +1782,14 @@ function ReachGroup({ onConnections }: { onConnections: () => void }) {
             )}
           </span>
         </div>
+        {reach.iphone.length > 0 && (
+          <div className="settings-row is-stacked">
+            <span className="settings-label">{t("settings.iphoneIcons")}</span>
+            <span className="settings-hint settings-hint-wrap">
+              <Hosts hosts={reach.iphone} />, {t("settings.iphoneIconsReachDesc")}
+            </span>
+          </div>
+        )}
         <AppsReachRow onOpen={onConnections} />
       </section>
     </>

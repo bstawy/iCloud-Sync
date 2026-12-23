@@ -20,6 +20,13 @@ const PATH: &str = "/org/freedesktop/Notifications";
 /// What a press on a notification does, given the action's key.
 type Answer = Box<dyn FnOnce(&str) + Send>;
 
+/// The answer's key when the person dismissed the notification (closed it, swiped it away),
+/// for a notice that asked to hear it (`Notice::hears_dismissal`).
+pub const DISMISSED: &str = "\u{0}dismissed";
+
+/// The spec's reason for a notification closed by the person.
+const CLOSED_BY_PERSON: u32 = 2;
+
 /// One notification to show.
 pub struct Notice<'a> {
     /// Who it is from, as the server names it: the app's own name ("iCloud Reminders").
@@ -34,6 +41,11 @@ pub struct Notice<'a> {
     pub sound: Sound,
     /// Kept in the server's list after a press, and never timed out (a reminder).
     pub resident: bool,
+    /// Its answer is told [`DISMISSED`] when the person dismisses it: an iPhone's notification,
+    /// dismissed here, is dismissed there.
+    pub hears_dismissal: bool,
+    /// A picture beside the words, as a file (the spec's `image-path`): the sender's face.
+    pub image: Option<&'a str>,
 }
 
 /// What an alert sounds like, and who plays it.
@@ -58,6 +70,8 @@ const KEPT: Duration = Duration::from_secs(7 * 24 * 3600);
 #[derive(Default)]
 struct Waiting {
     answers: HashMap<u32, (Instant, Answer)>,
+    /// The ids whose answers are told a dismissal.
+    hear_dismissal: std::collections::HashSet<u32>,
     server: Option<String>,
 }
 
@@ -65,11 +79,23 @@ impl Waiting {
     fn add(&mut self, id: u32, now: Instant, answer: Answer) {
         self.answers
             .retain(|_, (at, _)| now.duration_since(*at) < KEPT);
+        let answers = &self.answers;
+        self.hear_dismissal.retain(|id| answers.contains_key(id));
         self.answers.insert(id, (now, answer));
     }
     /// The answer for `id`, once: a second press finds nothing.
     fn take(&mut self, id: u32) -> Option<Answer> {
+        self.hear_dismissal.remove(&id);
         self.answers.remove(&id).map(|(_, answer)| answer)
+    }
+    /// What a closed notification's answer is told: [`DISMISSED`] when the person closed one
+    /// that asked to hear it; otherwise nothing, and the answer is let go of.
+    fn closed(&mut self, id: u32, reason: u32) -> Option<Answer> {
+        let hears = self.hear_dismissal.contains(&id);
+        let answer = self.take(id);
+        (hears && reason == CLOSED_BY_PERSON)
+            .then_some(answer)
+            .flatten()
     }
     /// A signal from `sender` is about our notifications only when it comes from the server
     /// that showed them.
@@ -88,6 +114,7 @@ impl Waiting {
         self.server = owner;
         let had = !self.answers.is_empty();
         self.answers.clear();
+        self.hear_dismissal.clear();
         had
     }
 }
@@ -241,8 +268,11 @@ fn listen(conn: &zbus::blocking::Connection) {
                 }
             }
             Some("NotificationClosed") => {
-                if let Ok((id, _reason)) = message.body().deserialize::<(u32, u32)>() {
-                    let _ = lock_waiting().take(id);
+                if let Ok((id, reason)) = message.body().deserialize::<(u32, u32)>() {
+                    let answer = lock_waiting().closed(id, reason);
+                    if let Some(answer) = answer {
+                        std::thread::spawn(move || answer(DISMISSED));
+                    }
                     if let Some(then) = ON_CLOSED.get() {
                         then(id);
                     }
@@ -265,6 +295,9 @@ pub fn show(notice: &Notice<'_>, answer: impl FnOnce(&str) + Send + 'static) -> 
     let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
     if let Some(category) = notice.category {
         hints.insert("category", Value::from(category));
+    }
+    if let Some(image) = notice.image {
+        hints.insert("image-path", Value::from(image));
     }
     if let Some(entry) = &notice.desktop_entry {
         hints.insert("desktop-entry", Value::from(entry.as_str()));
@@ -310,6 +343,9 @@ pub fn show(notice: &Notice<'_>, answer: impl FnOnce(&str) + Send + 'static) -> 
     // the watching thread, so that news can't let go of this answer.
     held.server_now(reply.header().sender().map(|s| s.as_str().to_string()));
     held.add(id, Instant::now(), Box::new(answer));
+    if notice.hears_dismissal {
+        held.hear_dismissal.insert(id);
+    }
     Some(id)
 }
 

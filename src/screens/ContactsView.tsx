@@ -1,5 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n, type Key, type Words } from "../lib/i18n";
+import { onFlush } from "../lib/flush";
 import { familyFirst, personName as ordered } from "../lib/names";
 import { AppFoot } from "../components/AppFoot";
 import { Face } from "../components/Face";
@@ -313,6 +314,11 @@ export function ContactsView() {
   /** Other accounts showing contacts, and their address books, each under its account. */
   const [accounts, setAccounts] = useState<DavAccount[]>([]);
   const [books, setBooks] = useState<DavBook[]>([]);
+  // Read by an Undo that runs after the screen has moved on.
+  const booksNow = useRef(books);
+  useLayoutEffect(() => {
+    booksNow.current = books;
+  });
   /** Add Account, in the sidebar where the account's books will be: its form, if open. */
   const [addingAccount, setAddingAccount] = useState<"carddav" | "nextcloud" | null>(null);
   /** The menu of an account's heading: Refresh Now, Stop Showing Contacts. */
@@ -908,6 +914,22 @@ export function ContactsView() {
     settleWrite();
     if (edits.length) sendAddresses(guid, base, edits, after);
   };
+  // An existing card being edited is kept when Skykeep quits, signs out or the window really
+  // closes (lib/flush.ts), as Contacts on a Mac keeps it: what was typed is saved as Done saves
+  // it. A new card not yet saved stays unsaved: nothing is made that wasn't asked for.
+  const saveDraftNow = useRef<(() => Promise<void>) | null>(null);
+  const editingCard = useRef(false);
+  useEffect(() => {
+    saveDraftNow.current = saveDraft;
+    editingCard.current = Boolean(draft?.guid);
+  });
+  useEffect(
+    () =>
+      onFlush(() => {
+        if (editingCard.current) return saveDraftNow.current?.();
+      }),
+    [],
+  );
 
   /**
    * Cards made here (put back by Undo) that Apple does not have yet, each with what waits on
@@ -961,7 +983,10 @@ export function ContactsView() {
     let why: unknown = null;
     for (const [i, x] of u.went.entries()) {
       const stand = stands[i];
-      const guid = await api.contactSave({ ...stand, guid: "" }, null).catch((e: unknown) => {
+      // Made again in the book it was deleted from: another account's card back into that
+      // account's book, never into iCloud.
+      const book = isICloud(x.card.guid) ? null : (booksNow.current.find((b) => inBook(x.card.guid, b.guid))?.guid ?? null);
+      const guid = await api.contactSave({ ...stand, guid: "" }, null, book).catch((e: unknown) => {
         why = e;
         return null;
       });
@@ -1545,7 +1570,9 @@ export function ContactsView() {
             at={moreMenu}
             onClose={() => setMoreMenu(null)}
             entries={[
-              { label: t("contacts.importMenu"), run: () => void importCards() },
+              // Import writes to iCloud: with another account's book open it would land
+              // somewhere other than the book on screen, so it is offered only outside one.
+              ...(list.startsWith(DAV_PREFIX) ? [] : [{ label: t("contacts.importMenu"), run: () => void importCards() }]),
               { label: t("contacts.addAccount"), run: () => setAddingAccount("carddav") },
               { label: openList ? t("contacts.exportList", { name: openList.name }) : t("contacts.exportAll"), run: () => void exportWhole() },
             ]}

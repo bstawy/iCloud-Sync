@@ -172,6 +172,10 @@
     "driveFilesWaitingToUploadMany": "{count} files waiting to upload",
     "photosFolder": "Photos folder",
     "photosFolderHint": "Your photos by date and album, for every other app",
+    "chooseDriveFolderPlace": "Choose where the Drive folder goes",
+    "choosePhotosFolderPlace": "Choose where the Photos folder goes",
+    "folderGoesIn": "Turns on in {path}",
+    "folderLeftAt": "Files downloaded before are still in {path}",
     "cachedPictures": "Cached pictures",
     "cachedPicturesHint": "They download again when needed.",
     "downloaded": "Downloaded from iCloud",
@@ -277,6 +281,8 @@
     "whatSkykeepTalksTo": "What iCloud Sync Talks To",
     "apple": "Apple",
     "appleReachDesc": "and every address under them, for your iCloud. These connections can reach nothing else.",
+    "iphoneIcons": "iPhone App Icons and Covers",
+    "iphoneIconsReachDesc": "Apple’s App Store, for the icon of each iPhone app whose notifications arrive here, and the cover of what the iPhone plays. Only the app’s identifier and the song’s title, artist and album are sent, nothing about you.",
     "calendarAccounts": "Calendar Accounts",
     "noCalendarAccounts": "None. A Nextcloud or CalDAV account you add adds its own server here.",
     "calendarSubscriptions": "Calendar Subscriptions",
@@ -872,7 +878,8 @@
     "downloadAlbum": "Download Album…",
     "downloadLibrary": "Download Library…",
     "chooseDownloadFolder": "Choose where to save the photos",
-    "iCloudPhotos": "iCloud Photos"
+    "iCloudPhotos": "iCloud Photos",
+    "alreadyInAlbum": "Already in “{album}”"
   },
   "reminders": {
     "suggestDone": "Completed in this list",
@@ -1185,8 +1192,14 @@
         "evening": "Evening",
         "night": "Night",
         "noTime": "No Time"
-      }
-    }
+      },
+      "unreadable": "This smart list’s filters couldn’t be read, so they can’t be changed right now. Try again in a moment."
+    },
+    "renameSectionMenu": "Rename Section",
+    "moveSectionUp": "Move Section Up",
+    "moveSectionDown": "Move Section Down",
+    "deleteSection": "Delete Section",
+    "deleteSectionBody": "Every reminder in this section is deleted too, on all your devices."
   },
   "calendar": {
     "newEvent": "New Event",
@@ -2233,13 +2246,20 @@
   },
   "connections": {
     "title": "Connections",
+<<<<<<< HEAD
     "subtitle": "Apps on this computer that use your iCloud through iCloud Sync.",
     "empty": "Let an AI app such as Claude or Cursor use your notes, reminders, calendar and contacts, with only the access you choose.",
     "add": "Add Connection",
     "footer": "iCloud Sync opens in the background when a connected app needs it.",
+=======
+    "subtitle": "AI apps that can use your notes, reminders, calendar and contacts, each with only the access you give it.",
+    "empty": "No apps connected",
+    "add": "Add App…",
+    "footer": "Skykeep opens in the background when a connected app needs it.",
+>>>>>>> upstream/main
     "waitingHeading": "Waiting for You",
     "review": "Review",
-    "appsHeading": "Connected Apps",
+    "appsHeading": "Apps",
     "recentHeading": "Recent Activity",
     "showAll": "Show All Activity",
     "nothingYet": "Nothing yet. What connected apps read and change shows here.",
@@ -2349,17 +2369,21 @@
       "some": "{names}, each with only the access you give it in Connections, over a private channel on this computer."
     },
     "addSheet": {
-      "appTitle": "Which app do you want to connect?",
+      "appTitle": "Connect an AI App",
       "other": "Another App",
-      "otherHint": "Any app that can use an MCP server",
+      "otherHint": "Any app that supports MCP servers",
       "name": "Name",
       "namePlaceholder": "Name this connection",
-      "nameHint": "Named by you, so you always know which app is asking.",
+      "nameHint": "Shown whenever this app asks for something.",
       "continue": "Continue",
       "back": "Back",
       "connect": "Connect",
       "accessTitle": "What can {name} use?",
+<<<<<<< HEAD
       "privacyCloud": "What {app} reads goes to {app}'s servers, under its privacy policy. iCloud Sync can't see what {app} does with it.",
+=======
+      "privacyCloud": "What {app} reads goes to {company}'s servers, under its privacy policy. Skykeep can't see what {company} does with it.",
+>>>>>>> upstream/main
       "privacyLocal": "LM Studio runs models on this computer, so what it reads stays here unless you use a model hosted elsewhere.",
       "privacyOther": "What it reads goes wherever that app sends it. iCloud Sync can't see what the app does with it.",
       "setupTitle": "Set Up {name}",
@@ -2367,8 +2391,13 @@
       "paste": "Paste this setup into the file. If the file already has \"mcpServers\", put the \"skykeep\" entry inside it.",
       "claudeDesktop3": "Save the file, then quit Claude completely and open it again.",
       "claudeCode1": "Open a terminal. Any folder will do.",
+<<<<<<< HEAD
       "claudeCode2": "Run this line:",
       "claudeCode3": "Start Claude Code. iCloud Sync is there in every folder you use it in.",
+=======
+      "claudeCode2": "Run this command:",
+      "claudeCode3": "Start Claude Code. Skykeep is there in every folder you use it in.",
+>>>>>>> upstream/main
       "cursor1": "Open {path} in a text editor, or make the file if it isn't there.",
       "cursor3": "Save the file, then restart Cursor.",
       "lmStudio1": "In LM Studio, open the Program tab on the right, then choose Install › Edit mcp.json.",
@@ -2381,11 +2410,16 @@
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "The setup couldn't be copied. Select it and copy it instead.",
-      "oneTime": "Shown only now: it holds this connection's own key.",
+      "oneTime": "Shown only now. It holds this app's own key.",
       "waiting": "Waiting for {name}…",
       "waitingHint": "Then ask {app} to use iCloud Sync, for example to find a note.",
       "connected": "{name} is connected.",
-      "levelsFailed": "Some access couldn't be set: {reason} Set it on {name}'s page."
+      "levelsFailed": "Some access couldn't be set: {reason} Set it on {name}'s page.",
+      "codex3": "Start a new Codex session.",
+      "gemini3": "Start Gemini CLI, then type /mcp to see Skykeep listed.",
+      "vscode1": "In VS Code, open the Command Palette and run MCP: Open User Configuration.",
+      "vscodePaste": "Paste this setup into the file. If it already has \"servers\", put the \"skykeep\" entry inside it.",
+      "vscode3": "Save the file. Skykeep's tools appear in Copilot Chat."
     },
     "card": {
       "allow": "Allow",
@@ -2482,5 +2516,61 @@
       "removed": "That connection was removed.",
       "partly": "Partly undone. {reason}"
     }
+  },
+  "phone": {
+    "title": "iPhone",
+    "subtitle": "Your iPhone's notifications on this computer over Bluetooth, with nothing to install on your iPhone.",
+    "show": "Show iPhone Notifications",
+    "pair": "Pair iPhone…",
+    "cancel": "Cancel",
+    "unsupported": "Coming to this system soon.",
+    "code": "Check that your iPhone shows {code}, then tap Pair on your iPhone.",
+    "status": {
+      "noBluetooth": "Bluetooth is off, or this computer has none.",
+      "notPaired": "No iPhone paired yet.",
+      "pairing": "On your iPhone, open Settings › Bluetooth and keep it open.",
+      "away": "Not nearby. Notifications arrive again when it's back in range.",
+      "connecting": "Connecting…",
+      "needsSharing": "On your iPhone, open Settings › Bluetooth, tap ⓘ next to this computer, and turn on Share System Notifications.",
+      "live": "Notifications arriving",
+      "recovering": "Resetting Bluetooth…",
+      "pairingWindows": "In the Bluetooth settings that opened, choose Add device › Bluetooth, then pick your iPhone with its Settings › Bluetooth open. Confirm the code on both."
+    },
+    "snapConnect": "Skykeep from the Snap Store needs permission to use Bluetooth. Run this once in a terminal, then turn this on again:",
+    "inbox": {
+      "title": "Files from iPhone",
+      "hint": "Send files from your iPhone to this computer through iCloud, from anywhere. Nothing to install.",
+      "stepSave": "On your iPhone, tap Share, then Save to Files, and choose iCloud Drive › {folder}.",
+      "stepArrive": "Within seconds it's in Downloads here, and it leaves iCloud Drive. Photos in iCloud Photos come to Photos by themselves."
+    },
+    "apps": {
+      "title": "Allow notifications from",
+      "none": "Apps on your iPhone show here once they've sent a notification.",
+      "try": "Try it: ask Siri on your iPhone to set a timer for 5 seconds. Each app shows here once it has sent a notification."
+    },
+    "previews": "Show Previews",
+    "previewsHint": "Off: only the app's name shows, so what messages say stays private, as when you share your screen.",
+    "forget": "Forget This iPhone",
+    "forgetTitle": "Forget “{name}”?",
+    "forgetBody": "Its notifications stop coming here. To use it again, pair it again. On the iPhone, also tap ⓘ next to this computer in Settings › Bluetooth, then Forget This Device.",
+    "forgetAction": "Forget Device",
+    "bluetoothOn": "Turn On Bluetooth",
+    "replyHint": "Reply to a message from its notification. The first time, on your iPhone open Settings › Bluetooth, tap ⓘ next to this computer, and turn on Show Notifications."
+  },
+  "reply": {
+    "to": "Reply to {name}",
+    "placeholder": "Message",
+    "send": "Send",
+    "sending": "Sending from your iPhone…",
+    "hint": "Sent from your iPhone. Enter to send, Shift-Enter for a new line.",
+    "notAllowed": "Your iPhone hasn't allowed this computer to send messages. On your iPhone, open Settings › Bluetooth, tap ⓘ next to this computer, and turn on Show Notifications.",
+    "unknownSender": "Couldn't tell for sure who this is from, so nothing was sent. Reply on your iPhone.",
+    "notPaired": "Your iPhone isn't paired with this computer.",
+    "off": "iPhone notifications are off in Skykeep.",
+    "gone": "This message is no longer here.",
+    "timeout": "Your iPhone didn't answer. Check it's nearby with Bluetooth on.",
+    "unsupported": "Replying isn't available on this system yet.",
+    "failed": "Couldn't send: {why}",
+    "maybeSent": "Your iPhone didn't confirm it, but it may have sent it. Check Messages on your iPhone before sending it again."
   }
 }

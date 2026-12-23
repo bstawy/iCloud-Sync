@@ -1341,6 +1341,17 @@ pub const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX dav_cards_by_book ON dav_cards (book);
     "#,
+    // 71 — where each section sits in its list, as the iPhone orders them (the list's
+    // `SectionIDsOrderingAsData`): 0 first. None for a section the order doesn't name, which
+    // goes after the ordered ones, oldest first, as the iPhone shows one.
+    r#"
+    ALTER TABLE reminder_sections ADD COLUMN position INTEGER;
+    "#,
+    // 72 — the queue by record: the newest change waiting for one item (`outbox_last_for`) is
+    // found without reading every change waiting for its service, which every edit asked.
+    r#"
+    CREATE INDEX outbox_by_record ON outbox (service, record, id);
+    "#,
 ];
 
 /// Migrations that need more than SQL, run in the same transaction as the one numbered.

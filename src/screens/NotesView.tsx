@@ -1523,11 +1523,14 @@ export function NotesView() {
       setAdding(paths.map((p) => ({ name: fileName(p), src: null })));
       // Each file's picture, made on this computer while it uploads (a moment for a photo).
       const previews: string[] = [];
+      // A preview that arrives once the files are in (a quick upload, a slow preview) is made
+      // for no one: never turned into a picture held until the window closes.
+      let over = false;
       paths.forEach((p, i) =>
         void notesLockApi
           .noteAttachPreview(p)
           .then((buf) => {
-            if (!buf || buf.byteLength === 0) return;
+            if (over || !buf || buf.byteLength === 0) return;
             const src = URL.createObjectURL(new Blob([buf]));
             previews.push(src);
             setAdding((list) => list.map((x, j) => (j === i ? { ...x, src } : x)));
@@ -1564,6 +1567,7 @@ export function NotesView() {
       }).catch((e) => {
         setError(messageOf(e));
       });
+      over = true;
       setAttaching(false);
       setAdding([]);
       previews.forEach((u) => URL.revokeObjectURL(u));
@@ -1584,6 +1588,22 @@ export function NotesView() {
   useLayoutEffect(() => {
     attachRef.current = attach;
   });
+  /** Pictures pasted into the note, each kept as a file by the backend and then added as a
+   *  dropped file is: the same "Adding" while it goes up, and the same words after. */
+  const pastePictures = useCallback(
+    (pictures: File[]) => {
+      if (!canAttachRef.current) return false;
+      void (async () => {
+        const paths: string[] = [];
+        for (const picture of pictures) {
+          paths.push(await notesLockApi.notePastePicture(new Uint8Array(await picture.arrayBuffer())));
+        }
+        await attachRef.current(paths);
+      })().catch((e) => setError(messageOf(e)));
+      return true;
+    },
+    [],
+  );
   useEffect(() => {
     if (!attachOn) return undefined;
     let stop: (() => void) | undefined;
@@ -2465,6 +2485,7 @@ export function NotesView() {
               onChange={apply}
               onStatus={setStatus}
               onBlur={leave}
+              onPastePictures={pastePictures}
               found={composing ? undefined : foundWords}
               noteGuid={composing ? null : open?.guid}
             />

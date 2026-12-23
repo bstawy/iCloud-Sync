@@ -172,6 +172,10 @@
     "driveFilesWaitingToUploadMany": "{count} file menunggu untuk diunggah",
     "photosFolder": "Folder foto",
     "photosFolderHint": "Foto Anda, dikelompokkan menurut tanggal dan album, agar dapat diakses oleh aplikasi lain",
+    "chooseDriveFolderPlace": "Pilih lokasi folder Drive",
+    "choosePhotosFolderPlace": "Pilih lokasi folder foto",
+    "folderGoesIn": "Akan aktif di {path}",
+    "folderLeftAt": "File yang diunduh sebelumnya tetap di {path}",
     "cachedPictures": "Gambar dalam cache",
     "cachedPicturesHint": "Gambar akan diunduh kembali saat diperlukan.",
     "downloaded": "Diunduh dari iCloud",
@@ -277,6 +281,8 @@
     "whatSkykeepTalksTo": "Koneksi iCloud Sync",
     "apple": "Apple",
     "appleReachDesc": "dan setiap alamat di bawahnya, untuk iCloud Anda. Koneksi ini tidak dapat menjangkau apa pun selain itu.",
+    "iphoneIcons": "Ikon App dan Sampul iPhone",
+    "iphoneIconsReachDesc": "App Store Apple, untuk ikon setiap app iPhone yang notifikasinya tiba di sini, dan sampul dari apa yang diputar iPhone. Hanya pengenal app serta judul, artis, dan album lagu yang dikirim, tidak ada apa pun tentang Anda.",
     "calendarAccounts": "Akun Kalender",
     "noCalendarAccounts": "Tidak ada. Akun Nextcloud atau CalDAV yang Anda tambahkan akan menambahkan servernya sendiri di sini.",
     "calendarSubscriptions": "Langganan Kalender",
@@ -872,7 +878,8 @@
     "downloadAlbum": "Unduh Album…",
     "downloadLibrary": "Unduh Pustaka…",
     "chooseDownloadFolder": "Pilih lokasi untuk menyimpan foto",
-    "iCloudPhotos": "Foto iCloud"
+    "iCloudPhotos": "Foto iCloud",
+    "alreadyInAlbum": "Sudah ada di “{album}”"
   },
   "reminders": {
     "suggestDone": "Selesai dalam daftar ini",
@@ -1185,8 +1192,14 @@
         "evening": "Sore",
         "night": "Malam",
         "noTime": "Tanpa Waktu"
-      }
-    }
+      },
+      "unreadable": "Filter daftar pintar ini tidak dapat dibaca, jadi belum bisa diubah sekarang. Coba lagi sebentar lagi."
+    },
+    "renameSectionMenu": "Ganti Nama Bagian",
+    "moveSectionUp": "Pindahkan Bagian ke Atas",
+    "moveSectionDown": "Pindahkan Bagian ke Bawah",
+    "deleteSection": "Hapus Bagian",
+    "deleteSectionBody": "Semua pengingat di bagian ini juga dihapus, di semua perangkat Anda."
   },
   "calendar": {
     "newEvent": "Acara Baru",
@@ -2233,13 +2246,20 @@
   },
   "connections": {
     "title": "Koneksi",
+<<<<<<< HEAD
     "subtitle": "App di komputer ini yang menggunakan iCloud Anda melalui iCloud Sync.",
     "empty": "Izinkan app AI seperti Claude atau Cursor menggunakan catatan, pengingat, kalender, dan kontak Anda, hanya dengan akses yang Anda pilih.",
     "add": "Tambah Koneksi",
     "footer": "iCloud Sync terbuka di latar belakang saat app yang terhubung membutuhkannya.",
+=======
+    "subtitle": "App AI yang dapat menggunakan catatan, pengingat, kalender, dan kontak Anda, masing-masing hanya dengan akses yang Anda berikan.",
+    "empty": "Tidak ada app yang terhubung",
+    "add": "Tambah App…",
+    "footer": "Skykeep terbuka di latar belakang saat app yang terhubung membutuhkannya.",
+>>>>>>> upstream/main
     "waitingHeading": "Menunggu Anda",
     "review": "Tinjau",
-    "appsHeading": "App Terhubung",
+    "appsHeading": "App",
     "recentHeading": "Aktivitas Terbaru",
     "showAll": "Tampilkan Semua Aktivitas",
     "nothingYet": "Belum ada. Apa yang dibaca dan diubah app yang terhubung muncul di sini.",
@@ -2349,17 +2369,21 @@
       "some": "{names}, masing-masing hanya dengan akses yang Anda berikan di Koneksi, melalui saluran pribadi di komputer ini."
     },
     "addSheet": {
-      "appTitle": "App mana yang ingin Anda hubungkan?",
+      "appTitle": "Hubungkan App AI",
       "other": "App Lain",
-      "otherHint": "App apa pun yang dapat menggunakan server MCP",
+      "otherHint": "App apa pun yang mendukung server MCP",
       "name": "Nama",
       "namePlaceholder": "Beri nama koneksi ini",
-      "nameHint": "Dinamai oleh Anda, jadi Anda selalu tahu app mana yang bertanya.",
+      "nameHint": "Ditampilkan setiap kali app ini meminta sesuatu.",
       "continue": "Lanjutkan",
       "back": "Kembali",
       "connect": "Hubungkan",
       "accessTitle": "Apa yang boleh digunakan {name}?",
+<<<<<<< HEAD
       "privacyCloud": "Apa yang dibaca {app} dikirim ke server {app}, sesuai kebijakan privasinya. iCloud Sync tidak dapat melihat apa yang dilakukan {app} dengannya.",
+=======
+      "privacyCloud": "Apa yang dibaca {app} dikirim ke server {company}, sesuai kebijakan privasinya. Skykeep tidak dapat melihat apa yang dilakukan {company} dengannya.",
+>>>>>>> upstream/main
       "privacyLocal": "LM Studio menjalankan model di komputer ini, jadi apa yang dibacanya tetap di sini, kecuali Anda memakai model yang dihosting di tempat lain.",
       "privacyOther": "Apa yang dibacanya dikirim ke mana pun app itu mengirimnya. iCloud Sync tidak dapat melihat apa yang dilakukan app dengannya.",
       "setupTitle": "Siapkan {name}",
@@ -2367,8 +2391,13 @@
       "paste": "Tempelkan konfigurasi ini ke dalam file. Jika file sudah berisi \"mcpServers\", letakkan entri \"skykeep\" di dalamnya.",
       "claudeDesktop3": "Simpan file, lalu keluar sepenuhnya dari Claude dan buka lagi.",
       "claudeCode1": "Buka terminal di folder mana saja.",
+<<<<<<< HEAD
       "claudeCode2": "Jalankan baris ini:",
       "claudeCode3": "Mulai Claude Code. iCloud Sync tersedia di setiap folder tempat Anda menggunakannya.",
+=======
+      "claudeCode2": "Jalankan perintah ini:",
+      "claudeCode3": "Mulai Claude Code. Skykeep tersedia di setiap folder tempat Anda menggunakannya.",
+>>>>>>> upstream/main
       "cursor1": "Buka {path} di editor teks, atau buat filenya jika belum ada.",
       "cursor3": "Simpan file, lalu mulai ulang Cursor.",
       "lmStudio1": "Di LM Studio, buka tab Program di sebelah kanan, lalu pilih Install › Edit mcp.json.",
@@ -2381,11 +2410,16 @@
       "copy": "Salin",
       "copied": "Disalin",
       "copyFailed": "Konfigurasi tidak dapat disalin. Pilih lalu salin sendiri.",
-      "oneTime": "Hanya ditampilkan sekarang: berisi kunci milik koneksi ini.",
+      "oneTime": "Hanya ditampilkan sekarang. Berisi kunci milik app ini.",
       "waiting": "Menunggu {name}…",
       "waitingHint": "Lalu minta {app} menggunakan iCloud Sync, misalnya untuk mencari catatan.",
       "connected": "{name} terhubung.",
-      "levelsFailed": "Sebagian akses tidak dapat diatur: {reason} Atur di halaman {name}."
+      "levelsFailed": "Sebagian akses tidak dapat diatur: {reason} Atur di halaman {name}.",
+      "codex3": "Mulai sesi Codex baru.",
+      "gemini3": "Mulai Gemini CLI, lalu ketik /mcp untuk melihat Skykeep di daftar.",
+      "vscode1": "Di VS Code, buka Command Palette dan jalankan MCP: Open User Configuration.",
+      "vscodePaste": "Tempel pengaturan ini ke file. Jika sudah ada \"servers\", masukkan entri \"skykeep\" ke dalamnya.",
+      "vscode3": "Simpan file. Alat Skykeep muncul di Copilot Chat."
     },
     "card": {
       "allow": "Izinkan",
@@ -2482,5 +2516,61 @@
       "removed": "Koneksi itu telah dihapus.",
       "partly": "Sebagian diurungkan. {reason}"
     }
+  },
+  "phone": {
+    "title": "iPhone",
+    "subtitle": "Notifikasi iPhone Anda di komputer ini lewat Bluetooth, tanpa memasang apa pun di iPhone.",
+    "show": "Tampilkan Notifikasi iPhone",
+    "pair": "Pasangkan iPhone…",
+    "cancel": "Batal",
+    "unsupported": "Segera hadir di sistem ini.",
+    "code": "Pastikan iPhone Anda menampilkan {code}, lalu ketuk Pasangkan di iPhone.",
+    "status": {
+      "noBluetooth": "Bluetooth mati, atau komputer ini tidak memilikinya.",
+      "notPaired": "Belum ada iPhone yang dipasangkan.",
+      "pairing": "Di iPhone, buka Pengaturan › Bluetooth dan biarkan terbuka.",
+      "away": "Tidak di dekat sini. Notifikasi datang lagi saat kembali dalam jangkauan.",
+      "connecting": "Menghubungkan…",
+      "needsSharing": "Di iPhone, buka Pengaturan › Bluetooth, ketuk ⓘ di samping komputer ini, lalu nyalakan Bagikan Notifikasi Sistem.",
+      "live": "Notifikasi masuk",
+      "recovering": "Mengatur ulang Bluetooth…",
+      "pairingWindows": "Di pengaturan Bluetooth yang terbuka, pilih Tambahkan perangkat › Bluetooth, lalu pilih iPhone Anda dengan Pengaturan › Bluetooth terbuka di sana. Konfirmasikan kode di keduanya."
+    },
+    "snapConnect": "Skykeep dari Snap Store memerlukan izin untuk memakai Bluetooth. Jalankan ini sekali di terminal, lalu nyalakan lagi:",
+    "inbox": {
+      "title": "File dari iPhone",
+      "hint": "Kirim file dari iPhone ke komputer ini lewat iCloud, dari mana saja. Tidak perlu memasang apa pun.",
+      "stepSave": "Di iPhone, ketuk Bagikan, lalu Simpan ke File, dan pilih iCloud Drive › {folder}.",
+      "stepArrive": "Dalam hitungan detik file ada di Unduhan di sini, dan keluar dari iCloud Drive. Foto di Foto iCloud masuk ke Foto dengan sendirinya."
+    },
+    "apps": {
+      "title": "Izinkan pemberitahuan dari",
+      "none": "App di iPhone Anda muncul di sini setelah mengirim pemberitahuan.",
+      "try": "Coba: minta Siri di iPhone menyetel timer 5 detik. Setiap app muncul di sini setelah mengirim pemberitahuan."
+    },
+    "previews": "Tampilkan Pratinjau",
+    "previewsHint": "Mati: hanya nama app yang tampil, agar isi pesan tetap pribadi, misalnya saat berbagi layar.",
+    "forget": "Lupakan iPhone Ini",
+    "forgetTitle": "Lupakan “{name}”?",
+    "forgetBody": "Pemberitahuannya tidak akan masuk ke sini lagi. Untuk memakainya lagi, pasangkan lagi. Di iPhone, ketuk juga ⓘ di samping komputer ini di Pengaturan › Bluetooth, lalu Lupakan Perangkat Ini.",
+    "forgetAction": "Lupakan Perangkat",
+    "bluetoothOn": "Nyalakan Bluetooth",
+    "replyHint": "Balas pesan langsung dari pemberitahuannya. Pertama kali, di iPhone buka Pengaturan › Bluetooth, ketuk ⓘ di samping komputer ini, lalu nyalakan Tampilkan Pemberitahuan."
+  },
+  "reply": {
+    "to": "Balas {name}",
+    "placeholder": "Pesan",
+    "send": "Kirim",
+    "sending": "Mengirim dari iPhone Anda…",
+    "hint": "Dikirim dari iPhone Anda. Enter untuk mengirim, Shift-Enter untuk baris baru.",
+    "notAllowed": "iPhone Anda belum mengizinkan komputer ini mengirim pesan. Di iPhone, buka Pengaturan › Bluetooth, ketuk ⓘ di samping komputer ini, lalu nyalakan Tampilkan Pemberitahuan.",
+    "unknownSender": "Tidak bisa dipastikan pesan ini dari siapa, jadi tidak ada yang dikirim. Balas di iPhone.",
+    "notPaired": "iPhone Anda tidak dipasangkan dengan komputer ini.",
+    "off": "Pemberitahuan iPhone mati di Skykeep.",
+    "gone": "Pesan ini sudah tidak ada.",
+    "timeout": "iPhone Anda tidak menjawab. Pastikan ada di dekat Anda dengan Bluetooth menyala.",
+    "unsupported": "Membalas belum tersedia di sistem ini.",
+    "failed": "Tidak bisa mengirim: {why}",
+    "maybeSent": "iPhone Anda tidak mengonfirmasinya, tapi mungkin sudah mengirimnya. Periksa Pesan di iPhone sebelum mengirim lagi."
   }
 }

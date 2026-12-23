@@ -3,6 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Hidden Photos unlock (Photos.kt): the platform BiometricPrompt (not androidx.biometric)
+         requires this permission to be declared, or authenticate() throws SecurityException.
+         A normal permission, granted at install. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Whether the network is metered (photo backup waits for Wi-Fi) and whether the phone is
          online (Home says so calmly). A normal permission, granted at install. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -74,7 +78,8 @@
 
         <!-- Each app in the launcher with its own name and icon, as on the desktop, opening
              Skykeep straight at that app: the meta-data names it (MainActivity.launchedApp,
-             ui/Launchers.kt). Contacts and Calendar are the phone's own apps. -->
+             ui/Launchers.kt). Contacts and Calendar are the phone's own apps. Settings › Show each
+             app in the app drawer turns these four off (LauncherEntries); MainActivity, never. -->
         <activity-alias
             android:name=".Reminders"
             android:targetActivity=".MainActivity"

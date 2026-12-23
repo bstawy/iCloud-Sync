@@ -539,11 +539,8 @@ impl Library {
     /// A list deleted (Apple has taken the delete): the list gone from the library with every
     /// reminder in it, done ones included, so no count or smart list shows them meanwhile.
     pub fn forget_reminder_list(&mut self, list_guid: &str) -> Result<()> {
-        let guids: Vec<String> = self
-            .reminders_in(list_guid, true)?
-            .into_iter()
-            .map(|r| r.guid)
-            .collect();
+        // Every one, not the first thousand a view reads.
+        let guids = self.reminder_guids_in(list_guid)?;
         self.forget_reminders(&guids, &[list_guid.to_string()])
     }
 
@@ -670,11 +667,12 @@ impl Library {
         Ok(())
     }
 
-    /// A list's sections, in the order they were made.
+    /// A list's sections, in the iPhone's order ([`Self::set_section_order`]); any it doesn't
+    /// name after them, in the order they were made.
     pub fn reminder_sections(&self, list_guid: &str) -> Result<Vec<ReminderSection>> {
         let mut stmt = self.conn.prepare(
             "SELECT guid, list_guid, title, created_at FROM reminder_sections
-             WHERE list_guid = ?1 ORDER BY created_at, title",
+             WHERE list_guid = ?1 ORDER BY position IS NULL, position, created_at, title",
         )?;
         let rows = stmt.query_map(params![list_guid], |row| {
             Ok(ReminderSection {
@@ -685,6 +683,48 @@ impl Library {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The reminders in a section, and the subtasks of each: what goes when the section does.
+    pub fn reminder_guids_in_section(&self, section_guid: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT guid FROM reminders WHERE section_guid = ?1
+             UNION SELECT guid FROM reminders WHERE parent_guid IN
+                   (SELECT guid FROM reminders WHERE section_guid = ?1)",
+        )?;
+        let rows = stmt.query_map(params![section_guid], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    /// A section deleted here: gone at once, with every reminder in it and their subtasks.
+    pub fn forget_reminder_section(&mut self, section_guid: &str) -> Result<()> {
+        let guids = self.reminder_guids_in_section(section_guid)?;
+        self.forget_reminders(&guids, &[])?;
+        self.put_reminder_sections(&[], &[section_guid.to_string()])
+    }
+
+    /// A list's sections in the order the iPhone shows them, as section record names; empty for
+    /// a list with no order of its own (its sections then show in the order they were made).
+    pub fn set_section_order(&mut self, list_guid: &str, ordered: &[String]) -> Result<()> {
+        let tx = self.conn.savepoint()?;
+        tx.execute(
+            "UPDATE reminder_sections SET position = NULL WHERE list_guid = ?1",
+            params![list_guid],
+        )?;
+        {
+            let mut place = tx.prepare(
+                "UPDATE reminder_sections SET position = ?3 WHERE guid = ?1 AND list_guid = ?2",
+            )?;
+            for (i, guid) in ordered.iter().enumerate() {
+                place.execute(params![
+                    guid,
+                    list_guid,
+                    i64::try_from(i).unwrap_or(i64::MAX)
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Apple's whole record for one reminder, for the write path that echoes it back.
@@ -1241,6 +1281,16 @@ impl Library {
             .into_iter()
             .map(|(r, _)| r)
             .collect())
+    }
+
+    /// Every reminder the library holds in a list, done or not, subtasks too: what deleting the
+    /// list takes with it (`delete_list_cloudkit`).
+    pub fn reminder_guids_in(&self, list_guid: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT guid FROM reminders WHERE list_guid = ?1")?;
+        let rows = stmt.query_map(params![list_guid], |row| row.get::<_, String>(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn reminders_in(&self, list_guid: &str, include_done: bool) -> Result<Vec<Reminder>> {

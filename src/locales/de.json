@@ -172,6 +172,10 @@
     "driveFilesWaitingToUploadMany": "{count} Dateien warten aufs Hochladen",
     "photosFolder": "Fotos-Ordner",
     "photosFolderHint": "Deine Fotos nach Datum und Album, für jede andere App",
+    "chooseDriveFolderPlace": "Wähle, wohin der Drive-Ordner kommt",
+    "choosePhotosFolderPlace": "Wähle, wohin der Fotos-Ordner kommt",
+    "folderGoesIn": "Wird in {path} eingeschaltet",
+    "folderLeftAt": "Zuvor geladene Dateien bleiben in {path}",
     "cachedPictures": "Zwischengespeicherte Bilder",
     "cachedPicturesHint": "Sie werden bei Bedarf erneut geladen.",
     "downloaded": "Aus iCloud geladen",
@@ -277,6 +281,8 @@
     "whatSkykeepTalksTo": "Womit iCloud Sync spricht",
     "apple": "Apple",
     "appleReachDesc": "und jede Adresse darunter, für dein iCloud. Diese Verbindungen erreichen sonst nichts.",
+    "iphoneIcons": "iPhone-App-Symbole und Cover",
+    "iphoneIconsReachDesc": "Apples App Store, für das Symbol jeder iPhone-App, deren Mitteilungen hier ankommen, und das Cover dessen, was das iPhone abspielt. Gesendet werden nur die Kennung der App sowie Titel, Künstler und Album des Titels, nichts über dich.",
     "calendarAccounts": "Kalender-Accounts",
     "noCalendarAccounts": "Keine. Ein Nextcloud- oder CalDAV-Account, den du hinzufügst, trägt hier seinen eigenen Server ein.",
     "calendarSubscriptions": "Kalenderabonnements",
@@ -872,7 +878,8 @@
     "downloadAlbum": "Album laden …",
     "downloadLibrary": "Mediathek laden …",
     "chooseDownloadFolder": "Wähle, wo die Fotos gesichert werden",
-    "iCloudPhotos": "iCloud-Fotos"
+    "iCloudPhotos": "iCloud-Fotos",
+    "alreadyInAlbum": "Bereits in „{album}“"
   },
   "reminders": {
     "suggestDone": "In dieser Liste erledigt",
@@ -1185,8 +1192,14 @@
         "evening": "Abends",
         "night": "Nachts",
         "noTime": "Keine Uhrzeit"
-      }
-    }
+      },
+      "unreadable": "Die Filter dieser intelligenten Liste konnten nicht gelesen werden und lassen sich gerade nicht ändern. Versuche es gleich noch einmal."
+    },
+    "renameSectionMenu": "Abschnitt umbenennen",
+    "moveSectionUp": "Abschnitt nach oben",
+    "moveSectionDown": "Abschnitt nach unten",
+    "deleteSection": "Abschnitt löschen",
+    "deleteSectionBody": "Alle Erinnerungen in diesem Abschnitt werden ebenfalls gelöscht, auf allen deinen Geräten."
   },
   "calendar": {
     "newEvent": "Neues Ereignis",
@@ -2233,13 +2246,20 @@
   },
   "connections": {
     "title": "Verbindungen",
+<<<<<<< HEAD
     "subtitle": "Apps auf diesem Computer, die über iCloud Sync deine iCloud nutzen.",
     "empty": "Lass eine KI-App wie Claude oder Cursor deine Notizen, Erinnerungen, Kalender und Kontakte nutzen – nur mit dem Zugriff, den du wählst.",
     "add": "Verbindung hinzufügen",
     "footer": "iCloud Sync startet im Hintergrund, wenn eine verbundene App es braucht.",
+=======
+    "subtitle": "KI-Apps, die deine Notizen, Erinnerungen, Kalender und Kontakte nutzen können, jede nur mit dem Zugriff, den du ihr gibst.",
+    "empty": "Keine Apps verbunden",
+    "add": "App hinzufügen …",
+    "footer": "Skykeep startet im Hintergrund, wenn eine verbundene App es braucht.",
+>>>>>>> upstream/main
     "waitingHeading": "Wartet auf dich",
     "review": "Prüfen",
-    "appsHeading": "Verbundene Apps",
+    "appsHeading": "Apps",
     "recentHeading": "Letzte Aktivität",
     "showAll": "Alle Aktivitäten anzeigen",
     "nothingYet": "Noch nichts. Was verbundene Apps lesen und ändern, erscheint hier.",
@@ -2349,17 +2369,21 @@
       "some": "{names}, jeweils nur mit dem Zugriff, den du unter Verbindungen gibst, über einen privaten Kanal auf diesem Computer."
     },
     "addSheet": {
-      "appTitle": "Welche App möchtest du verbinden?",
+      "appTitle": "KI-App verbinden",
       "other": "Andere App",
-      "otherHint": "Jede App, die einen MCP-Server nutzen kann",
+      "otherHint": "Jede App, die MCP-Server unterstützt",
       "name": "Name",
       "namePlaceholder": "Benenne diese Verbindung",
-      "nameHint": "Von dir benannt, damit du immer weißt, welche App fragt.",
+      "nameHint": "Wird angezeigt, wenn diese App etwas anfragt.",
       "continue": "Weiter",
       "back": "Zurück",
       "connect": "Verbinden",
       "accessTitle": "Was darf {name} nutzen?",
+<<<<<<< HEAD
       "privacyCloud": "Was {app} liest, geht an die Server von {app} und unterliegt deren Datenschutzrichtlinie. iCloud Sync sieht nicht, was {app} damit macht.",
+=======
+      "privacyCloud": "Was {app} liest, geht an die Server von {company} und unterliegt deren Datenschutzrichtlinie. Skykeep sieht nicht, was {company} damit macht.",
+>>>>>>> upstream/main
       "privacyLocal": "LM Studio führt Modelle auf diesem Computer aus. Was es liest, bleibt also hier – außer du nutzt ein Modell, das anderswo läuft.",
       "privacyOther": "Was sie liest, geht dorthin, wohin diese App es schickt. iCloud Sync sieht nicht, was die App damit macht.",
       "setupTitle": "{name} einrichten",
@@ -2367,8 +2391,13 @@
       "paste": "Füge diese Einrichtung in die Datei ein. Steht in der Datei schon \"mcpServers\", setze den Eintrag \"skykeep\" dort hinein.",
       "claudeDesktop3": "Sichere die Datei, beende Claude vollständig und öffne es erneut.",
       "claudeCode1": "Öffne ein Terminal, egal in welchem Ordner.",
+<<<<<<< HEAD
       "claudeCode2": "Führe diese Zeile aus:",
       "claudeCode3": "Starte Claude Code. iCloud Sync ist dann in jedem Ordner da, in dem du es nutzt.",
+=======
+      "claudeCode2": "Führe diesen Befehl aus:",
+      "claudeCode3": "Starte Claude Code. Skykeep ist dann in jedem Ordner da, in dem du es nutzt.",
+>>>>>>> upstream/main
       "cursor1": "Öffne {path} in einem Texteditor oder lege die Datei an, falls es sie noch nicht gibt.",
       "cursor3": "Sichere die Datei und starte Cursor neu.",
       "lmStudio1": "Öffne in LM Studio rechts den Tab „Program“ und wähle „Install“ › „Edit mcp.json“.",
@@ -2381,11 +2410,16 @@
       "copy": "Kopieren",
       "copied": "Kopiert",
       "copyFailed": "Die Einrichtung konnte nicht kopiert werden. Markiere sie und kopiere sie stattdessen.",
-      "oneTime": "Nur jetzt sichtbar: Sie enthält den eigenen Schlüssel dieser Verbindung.",
+      "oneTime": "Nur jetzt sichtbar. Sie enthält den eigenen Schlüssel dieser App.",
       "waiting": "Warten auf {name} …",
       "waitingHint": "Bitte dann {app}, iCloud Sync zu nutzen, zum Beispiel um eine Notiz zu finden.",
       "connected": "{name} ist verbunden.",
-      "levelsFailed": "Ein Teil des Zugriffs konnte nicht festgelegt werden: {reason} Lege ihn auf der Seite von {name} fest."
+      "levelsFailed": "Ein Teil des Zugriffs konnte nicht festgelegt werden: {reason} Lege ihn auf der Seite von {name} fest.",
+      "codex3": "Starte eine neue Codex-Sitzung.",
+      "gemini3": "Starte Gemini CLI und gib /mcp ein, um Skykeep in der Liste zu sehen.",
+      "vscode1": "Öffne in VS Code die Befehlspalette und führe „MCP: Open User Configuration“ aus.",
+      "vscodePaste": "Füge diese Einrichtung in die Datei ein. Enthält sie schon „servers“, setze den Eintrag „skykeep“ dort hinein.",
+      "vscode3": "Sichere die Datei. Die Werkzeuge von Skykeep erscheinen in Copilot Chat."
     },
     "card": {
       "allow": "Erlauben",
@@ -2482,5 +2516,61 @@
       "removed": "Diese Verbindung wurde entfernt.",
       "partly": "Teilweise widerrufen. {reason}"
     }
+  },
+  "phone": {
+    "title": "iPhone",
+    "subtitle": "Die Mitteilungen deines iPhone auf diesem Computer über Bluetooth, ohne etwas auf dem iPhone zu installieren.",
+    "show": "iPhone-Mitteilungen anzeigen",
+    "pair": "iPhone koppeln …",
+    "cancel": "Abbrechen",
+    "unsupported": "Kommt bald auf dieses System.",
+    "code": "Prüfe, ob dein iPhone {code} zeigt, und tippe dann auf dem iPhone auf „Koppeln“.",
+    "status": {
+      "noBluetooth": "Bluetooth ist aus oder dieser Computer hat keines.",
+      "notPaired": "Noch kein iPhone gekoppelt.",
+      "pairing": "Öffne auf deinem iPhone Einstellungen › Bluetooth und lass es offen.",
+      "away": "Nicht in der Nähe. Mitteilungen kommen wieder, sobald es in Reichweite ist.",
+      "connecting": "Verbinden …",
+      "needsSharing": "Öffne auf deinem iPhone Einstellungen › Bluetooth, tippe auf ⓘ neben diesem Computer und aktiviere „Systemmitteilungen teilen“.",
+      "live": "Mitteilungen kommen an",
+      "recovering": "Bluetooth wird zurückgesetzt …",
+      "pairingWindows": "Wähle in den geöffneten Bluetooth-Einstellungen „Gerät hinzufügen“ › Bluetooth und dann dein iPhone, während dort Einstellungen › Bluetooth offen ist. Bestätige den Code auf beiden."
+    },
+    "snapConnect": "Skykeep aus dem Snap Store braucht die Erlaubnis, Bluetooth zu nutzen. Führe dies einmal im Terminal aus und schalte dies dann wieder ein:",
+    "inbox": {
+      "title": "Dateien vom iPhone",
+      "hint": "Sende Dateien von deinem iPhone über iCloud an diesen Computer, von überall. Nichts zu installieren.",
+      "stepSave": "Tippe auf dem iPhone auf „Teilen“, dann auf „In Dateien sichern“, und wähle iCloud Drive › {folder}.",
+      "stepArrive": "Nach Sekunden ist sie hier in „Downloads“ und verlässt iCloud Drive. Fotos aus iCloud-Fotos kommen von selbst in „Fotos“."
+    },
+    "apps": {
+      "title": "Mitteilungen erlauben von",
+      "none": "Apps auf deinem iPhone erscheinen hier, sobald sie eine Mitteilung gesendet haben.",
+      "try": "Probier es aus: Bitte Siri auf dem iPhone, einen Timer für 5 Sekunden zu stellen. Jede App erscheint hier, sobald sie eine Mitteilung gesendet hat."
+    },
+    "previews": "Vorschauen zeigen",
+    "previewsHint": "Aus: Nur der Name der App erscheint, damit Nachrichten privat bleiben, etwa wenn du deinen Bildschirm teilst.",
+    "forget": "Dieses iPhone ignorieren",
+    "forgetTitle": "„{name}“ ignorieren?",
+    "forgetBody": "Seine Mitteilungen kommen hier nicht mehr an. Um es wieder zu nutzen, kopple es erneut. Tippe auf dem iPhone außerdem unter Einstellungen › Bluetooth auf ⓘ neben diesem Computer und dann auf „Dieses Gerät ignorieren“.",
+    "forgetAction": "Gerät ignorieren",
+    "bluetoothOn": "Bluetooth einschalten",
+    "replyHint": "Antworte auf eine Nachricht direkt aus ihrer Mitteilung. Beim ersten Mal: Öffne auf dem iPhone Einstellungen › Bluetooth, tippe auf ⓘ neben diesem Computer und aktiviere „Mitteilungen anzeigen“."
+  },
+  "reply": {
+    "to": "{name} antworten",
+    "placeholder": "Nachricht",
+    "send": "Senden",
+    "sending": "Wird vom iPhone gesendet …",
+    "hint": "Wird von deinem iPhone gesendet. Eingabetaste zum Senden, Umschalt-Eingabe für eine neue Zeile.",
+    "notAllowed": "Dein iPhone erlaubt diesem Computer noch nicht, Nachrichten zu senden. Öffne auf dem iPhone Einstellungen › Bluetooth, tippe auf ⓘ neben diesem Computer und aktiviere „Mitteilungen anzeigen“.",
+    "unknownSender": "Es ließ sich nicht sicher sagen, von wem das ist, daher wurde nichts gesendet. Antworte auf dem iPhone.",
+    "notPaired": "Dein iPhone ist nicht mit diesem Computer gekoppelt.",
+    "off": "iPhone-Mitteilungen sind in Skykeep aus.",
+    "gone": "Diese Nachricht ist nicht mehr hier.",
+    "timeout": "Dein iPhone hat nicht geantwortet. Ist es in der Nähe und Bluetooth an?",
+    "unsupported": "Antworten ist auf diesem System noch nicht möglich.",
+    "failed": "Senden fehlgeschlagen: {why}",
+    "maybeSent": "Dein iPhone hat es nicht bestätigt, es könnte aber gesendet worden sein. Prüfe Nachrichten auf dem iPhone, bevor du es erneut sendest."
   }
 }

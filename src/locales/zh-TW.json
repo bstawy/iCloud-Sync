@@ -172,6 +172,10 @@
     "driveFilesWaitingToUploadMany": "{count} 個檔案等待上傳",
     "photosFolder": "照片檔案夾",
     "photosFolderHint": "依日期和相簿整理你的照片，供其他所有 App 使用",
+    "chooseDriveFolderPlace": "選擇雲碟檔案夾的位置",
+    "choosePhotosFolderPlace": "選擇照片檔案夾的位置",
+    "folderGoesIn": "開啟後位於 {path}",
+    "folderLeftAt": "之前下載的檔案仍在 {path}",
     "cachedPictures": "快取的照片",
     "cachedPicturesHint": "需要時會重新下載。",
     "downloaded": "已從 iCloud 下載",
@@ -277,6 +281,8 @@
     "whatSkykeepTalksTo": "iCloud Sync 的連線對象",
     "apple": "Apple",
     "appleReachDesc": "及其下的所有網址，用於你的 iCloud。這些連線無法連到其他任何地方。",
+    "iphoneIcons": "iPhone App 圖像與封面",
+    "iphoneIconsReachDesc": "Apple 的 App Store，用於取得通知會傳到這裡的每個 iPhone App 的圖像，以及 iPhone 正在播放內容的封面。只會傳送 App 的識別碼以及歌曲的標題、演出者和專輯，不會傳送任何關於你的資訊。",
     "calendarAccounts": "行事曆帳號",
     "noCalendarAccounts": "無。你新增 Nextcloud 或 CalDAV 帳號後，其伺服器會列在這裡。",
     "calendarSubscriptions": "行事曆訂閱",
@@ -872,7 +878,8 @@
     "downloadAlbum": "下載相簿…",
     "downloadLibrary": "下載圖庫…",
     "chooseDownloadFolder": "選擇儲存照片的位置",
-    "iCloudPhotos": "iCloud 照片"
+    "iCloudPhotos": "iCloud 照片",
+    "alreadyInAlbum": "已在「{album}」中"
   },
   "reminders": {
     "suggestDone": "此列表中已完成的提醒事項",
@@ -1185,8 +1192,14 @@
         "evening": "傍晚",
         "night": "夜間",
         "noTime": "無時間"
-      }
-    }
+      },
+      "unreadable": "無法讀取此智慧型列表的過濾條件，因此暫時無法更改。請稍後再試。"
+    },
+    "renameSectionMenu": "重新命名區塊",
+    "moveSectionUp": "上移區塊",
+    "moveSectionDown": "下移區塊",
+    "deleteSection": "刪除區塊",
+    "deleteSectionBody": "此區塊中的所有提醒事項也會在你的所有裝置上被刪除。"
   },
   "calendar": {
     "newEvent": "新增行程",
@@ -2233,13 +2246,20 @@
   },
   "connections": {
     "title": "連線",
+<<<<<<< HEAD
     "subtitle": "這台電腦上透過 iCloud Sync 使用你 iCloud 的 App。",
     "empty": "讓 Claude 或 Cursor 等 AI App 使用你的備忘錄、提醒事項、行事曆和聯絡人，權限完全由你決定。",
     "add": "加入連線",
     "footer": "已連線的 App 需要時，iCloud Sync 會在背景開啟。",
+=======
+    "subtitle": "可以使用你的備忘錄、提醒事項、行事曆和聯絡人的 AI App，每個 App 只獲得你給它的權限。",
+    "empty": "沒有已連接的 App",
+    "add": "加入 App…",
+    "footer": "已連線的 App 需要時，Skykeep 會在背景開啟。",
+>>>>>>> upstream/main
     "waitingHeading": "等待你回應",
     "review": "查看",
-    "appsHeading": "已連線的 App",
+    "appsHeading": "App",
     "recentHeading": "最近活動",
     "showAll": "顯示所有活動",
     "nothingYet": "目前還沒有。已連線 App 讀取和更改的內容會顯示在這裡。",
@@ -2349,17 +2369,21 @@
       "some": "{names}，每個 App 只能使用你在「連線」中給予的權限，並透過這台電腦上的私人通道取用。"
     },
     "addSheet": {
-      "appTitle": "你想連線哪個 App？",
+      "appTitle": "連接 AI App",
       "other": "其他 App",
-      "otherHint": "任何能使用 MCP 伺服器的 App",
+      "otherHint": "任何支援 MCP 伺服器的 App",
       "name": "名稱",
       "namePlaceholder": "為此連線命名",
-      "nameHint": "由你命名，讓你隨時知道是哪個 App 在詢問。",
+      "nameHint": "此 App 要求操作時會顯示這個名稱。",
       "continue": "繼續",
       "back": "返回",
       "connect": "連線",
       "accessTitle": "「{name}」可以使用什麼？",
+<<<<<<< HEAD
       "privacyCloud": "{app}讀取的內容會傳送到{app}的伺服器，受其隱私權政策規範。iCloud Sync 無法看到{app}如何使用這些內容。",
+=======
+      "privacyCloud": "{app}讀取的內容會傳送到{company}的伺服器，受其隱私權政策規範。Skykeep 無法看到{company}如何使用這些內容。",
+>>>>>>> upstream/main
       "privacyLocal": "LM Studio 在這台電腦上執行模型，因此它讀取的內容會留在這裡，除非你使用託管在別處的模型。",
       "privacyOther": "它讀取的內容會傳送到該 App 傳送的任何地方。iCloud Sync 無法看到該 App 如何使用這些內容。",
       "setupTitle": "設定「{name}」",
@@ -2367,8 +2391,13 @@
       "paste": "將此設定貼到檔案中。如果檔案中已有 \"mcpServers\"，請將 \"skykeep\" 項目放在其中。",
       "claudeDesktop3": "儲存檔案，然後完全結束 Claude 並重新打開。",
       "claudeCode1": "打開終端機，在任何檔案夾中都可以。",
+<<<<<<< HEAD
       "claudeCode2": "執行這一行：",
       "claudeCode3": "啟動 Claude Code。在你使用它的每個檔案夾中都能用到 iCloud Sync。",
+=======
+      "claudeCode2": "執行以下指令：",
+      "claudeCode3": "啟動 Claude Code。在你使用它的每個檔案夾中都能用到 Skykeep。",
+>>>>>>> upstream/main
       "cursor1": "用文字編輯器打開 {path}；如果檔案不存在，請新增。",
       "cursor3": "儲存檔案，然後重新啟動 Cursor。",
       "lmStudio1": "在 LM Studio 中，打開右側的 Program 標籤頁，然後選擇 Install › Edit mcp.json。",
@@ -2381,11 +2410,16 @@
       "copy": "拷貝",
       "copied": "已拷貝",
       "copyFailed": "無法拷貝此設定。請選取後手動拷貝。",
-      "oneTime": "只在此時顯示：其中包含此連線專屬的密鑰。",
+      "oneTime": "僅在此時顯示。其中包含此 App 專屬的密鑰。",
       "waiting": "正在等待「{name}」…",
       "waitingHint": "然後請{app}使用 iCloud Sync，例如尋找一則備忘錄。",
       "connected": "「{name}」已連線。",
-      "levelsFailed": "部分取用權限未能設定：{reason} 請在「{name}」的頁面中設定。"
+      "levelsFailed": "部分取用權限未能設定：{reason} 請在「{name}」的頁面中設定。",
+      "codex3": "開始新的 Codex 工作階段。",
+      "gemini3": "啟動 Gemini CLI，然後輸入 /mcp 查看 Skykeep 是否在列表中。",
+      "vscode1": "在 VS Code 中打開命令面板，執行「MCP: Open User Configuration」。",
+      "vscodePaste": "將此設定貼到檔案中。如果檔案中已有「servers」，請將「skykeep」項目放在其中。",
+      "vscode3": "儲存檔案。Skykeep 的工具會出現在 Copilot Chat 中。"
     },
     "card": {
       "allow": "允許",
@@ -2482,5 +2516,61 @@
       "removed": "該連線已被移除。",
       "partly": "已部分還原。{reason}"
     }
+  },
+  "phone": {
+    "title": "iPhone",
+    "subtitle": "透過藍牙在這台電腦上顯示 iPhone 的通知，不需在 iPhone 上安裝任何東西。",
+    "show": "顯示 iPhone 通知",
+    "pair": "配對 iPhone…",
+    "cancel": "取消",
+    "unsupported": "即將支援此系統。",
+    "code": "確認你的 iPhone 顯示 {code}，然後在 iPhone 上點一下「配對」。",
+    "status": {
+      "noBluetooth": "藍牙已關閉，或這台電腦沒有藍牙。",
+      "notPaired": "尚未配對 iPhone。",
+      "pairing": "在 iPhone 上打開「設定 › 藍牙」並保持開啟。",
+      "away": "不在附近。回到範圍內後通知會再次送達。",
+      "connecting": "正在連線…",
+      "needsSharing": "在 iPhone 上打開「設定 › 藍牙」，點一下這台電腦旁的 ⓘ，然後開啟「分享系統通知」。",
+      "live": "正在接收通知",
+      "recovering": "正在重置藍牙…",
+      "pairingWindows": "在開啟的藍牙設定中選擇「新增裝置 › 藍牙」，然後在 iPhone 開啟「設定 › 藍牙」的同時選擇你的 iPhone。在兩台裝置上確認代碼。"
+    },
+    "snapConnect": "來自 Snap Store 的 Skykeep 需要使用藍牙的權限。請在終端機中執行一次以下指令，然後重新開啟此選項：",
+    "inbox": {
+      "title": "來自 iPhone 的檔案",
+      "hint": "透過 iCloud 將 iPhone 上的檔案傳到這台電腦，隨時隨地。無需安裝任何東西。",
+      "stepSave": "在 iPhone 上點一下「分享」，然後點一下「儲存到檔案」，選擇 iCloud 雲碟 › {folder}。",
+      "stepArrive": "幾秒內它就會出現在這裡的「下載項目」中，並離開 iCloud 雲碟。iCloud 照片中的照片會自動來到「照片」。"
+    },
+    "apps": {
+      "title": "允許以下 App 傳送通知",
+      "none": "iPhone 上的 App 傳送通知後會顯示在這裡。",
+      "try": "試試看：請 iPhone 上的 Siri 設定一個 5 秒的計時器。每個 App 傳送通知後都會顯示在這裡。"
+    },
+    "previews": "顯示預覽",
+    "previewsHint": "關閉後只顯示 App 名稱，訊息內容保持私密，例如在分享螢幕時。",
+    "forget": "忘記這支 iPhone",
+    "forgetTitle": "要忘記「{name}」嗎？",
+    "forgetBody": "它的通知將不再出現在這裡。若要再次使用，請重新配對。另外請在 iPhone 的「設定 › 藍牙」中點一下這台電腦旁的 ⓘ，然後點一下「忘記此裝置」。",
+    "forgetAction": "忘記裝置",
+    "bluetoothOn": "打開藍牙",
+    "replyHint": "直接在通知中回覆訊息。首次使用時，請在 iPhone 上打開「設定 › 藍牙」，點一下這台電腦旁的 ⓘ，然後打開「顯示通知」。"
+  },
+  "reply": {
+    "to": "回覆 {name}",
+    "placeholder": "訊息",
+    "send": "傳送",
+    "sending": "正在從 iPhone 傳送⋯",
+    "hint": "從你的 iPhone 傳送。按 Enter 傳送，Shift-Enter 換行。",
+    "notAllowed": "你的 iPhone 尚未允許這台電腦傳送訊息。請在 iPhone 上打開「設定 › 藍牙」，點一下這台電腦旁的 ⓘ，然後打開「顯示通知」。",
+    "unknownSender": "無法確定寄件人，因此未傳送任何內容。請在 iPhone 上回覆。",
+    "notPaired": "你的 iPhone 未與這台電腦配對。",
+    "off": "Skykeep 中的 iPhone 通知已關閉。",
+    "gone": "這則訊息已不在這裡。",
+    "timeout": "你的 iPhone 沒有回應。請確認它在附近且藍牙已打開。",
+    "unsupported": "此系統尚不支援回覆。",
+    "failed": "無法傳送：{why}",
+    "maybeSent": "你的 iPhone 沒有確認，但可能已經傳送。再次傳送前，請先在 iPhone 上查看「訊息」。"
   }
 }

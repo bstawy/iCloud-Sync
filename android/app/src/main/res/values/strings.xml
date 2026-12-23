@@ -412,6 +412,7 @@
     <string name="photos_span">%1$s – %2$s</string>
     <string name="photos_show_hidden">Show Hidden</string>
     <string name="photos_show_hidden_detail">Hidden photos stay hidden until you unlock them.</string>
+    <string name="photos_hidden_needs_lock">Set a screen lock on this phone to open Hidden.</string>
     <string name="photos_upload_unreadable">These couldn\'t be read to upload.</string>
     <string name="photos_upload_without_names">Uploading without their original names and places.</string>
     <string name="photos_upload_without_places">Uploading without the places they were taken.</string>
@@ -738,10 +739,19 @@
     <string name="signout_calendar_copy">%1$s (copy)</string>
     <!-- The launcher entries' names (AndroidManifest.xml): with iCloud Sync first, as on the desktop,
          so they aren't mistaken for other apps called Photos or Drive. -->
+<<<<<<< HEAD
     <string name="launcher_notes">iCloud Sync Notes</string>
     <string name="launcher_reminders">iCloud Sync Reminders</string>
     <string name="launcher_photos">iCloud Sync Photos</string>
     <string name="launcher_drive">iCloud Sync Drive</string>
+=======
+    <string name="launcher_notes">Skykeep Notes</string>
+    <string name="launcher_reminders">Skykeep Reminders</string>
+    <string name="launcher_photos">Skykeep Photos</string>
+    <string name="launcher_drive">Skykeep Drive</string>
+    <string name="launcher_each">Show each app in the app drawer</string>
+    <string name="launcher_each_detail">Off: only Skykeep’s icon stays, with every app inside it.</string>
+>>>>>>> upstream/main
 
     <!-- Settings › Report a Problem (ui/ReportPage.kt, ui/ProblemReport.kt) -->
     <string name="report_title">Report a Problem</string>

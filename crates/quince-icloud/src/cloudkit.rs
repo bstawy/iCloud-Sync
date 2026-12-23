@@ -224,7 +224,11 @@ fn hold_off(key: &str, seconds: u64) {
 /// The wait a busy answer asked for, in seconds: CloudKit's own `retryAfter` in the body
 /// first, then the `Retry-After` header — as seconds or as an HTTP date (RFC 9110 §10.2.3
 /// allows both). A date already past asks for no wait; anything unreadable asks for none.
-fn asked_wait(body: &str, header: Option<&str>, now: std::time::SystemTime) -> Option<u64> {
+pub(crate) fn asked_wait(
+    body: &str,
+    header: Option<&str>,
+    now: std::time::SystemTime,
+) -> Option<u64> {
     let in_body = serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v.get("retryAfter").and_then(Value::as_u64));
@@ -364,7 +368,26 @@ impl<'a> ZoneClient<'a> {
             // Each is a wait like 503's, not a conflict over the record.
             let zone_busy = status.as_u16() == 409
                 && (text.contains("\"ZONE_BUSY\"") || text.contains("\"TRY_AGAIN_LATER\""));
-            if !matches!(status.as_u16(), 429 | 503) && !zone_busy {
+            // A gateway in front of CloudKit down or slow (502, 504): nothing reached it, a wait
+            // like 503's. Counted as a fault instead, an outage of a minute held every change
+            // made meanwhile as refused, with the gateway's HTML page as the reason.
+            let gateway = matches!(status.as_u16(), 502 | 504);
+            // CloudKit's own 500 is asked again here a few times, a blip waited out; one that
+            // stays is returned, a fault the outbox counts (Apple answers some broken requests
+            // with a 500, an empty cursor among them), said in words when it is a page.
+            if status.as_u16() == 500 {
+                if tries < BUSY_TRIES {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    continue;
+                }
+                let text = if text.trim_start().starts_with('<') {
+                    "Apple\u{2019}s server had a problem with it.".to_string()
+                } else {
+                    text
+                };
+                return Ok((status, text));
+            }
+            if !matches!(status.as_u16(), 429 | 503) && !zone_busy && !gateway {
                 return Ok((status, text));
             }
             let asked = asked_wait(&text, header_wait.as_deref(), std::time::SystemTime::now());
@@ -1690,6 +1713,62 @@ impl ZoneClient<'_> {
         Ok(out)
     }
 
+    /// [`Self::update_records`] with each record's resolution tokens advanced, as
+    /// [`Self::update_record_signed`] advances one record's: every record read in one lookup,
+    /// stamped from what it holds, and written in `records/modify` batches against that read.
+    /// One that moved in between (the phone changed it) goes through
+    /// [`Self::update_record_signed`], which stamps it again from a fresh read. One Apple no
+    /// longer has is [`Error::NotFound`]. Two requests for up to 200 records, where one at a
+    /// time took two each.
+    pub async fn update_records_signed(
+        &self,
+        zone: &str,
+        record_type: &str,
+        updates: &[(String, Value)],
+    ) -> Result<Vec<Result<Value>>> {
+        let names: Vec<String> = updates.iter().map(|(name, _)| name.clone()).collect();
+        let current = self.lookup_records(zone, &names).await?;
+        let mut out: Vec<Option<Result<Value>>> = (0..updates.len()).map(|_| None).collect();
+        let mut batch: Vec<(String, Option<String>, Value)> = Vec::new();
+        let mut at: Vec<usize> = Vec::new();
+        for (i, (name, changes)) in updates.iter().enumerate() {
+            let Some(record) = current.get(name) else {
+                out[i] = Some(Err(Error::NotFound));
+                continue;
+            };
+            let mut stamped = changes.clone();
+            stamp_tokens(&mut stamped, Some(record));
+            let tag = record
+                .get("recordChangeTag")
+                .and_then(Value::as_str)
+                .map(ToString::to_string);
+            batch.push((name.clone(), tag, stamped));
+            at.push(i);
+        }
+        for (chunk, places) in batch.chunks(MODIFY_AT_ONCE).zip(at.chunks(MODIFY_AT_ONCE)) {
+            let answers = self.modify_many(zone, record_type, chunk).await?;
+            for ((answer, &i), (name, _, _)) in answers.into_iter().zip(places).zip(chunk) {
+                out[i] = Some(match answer {
+                    Err(Error::Conflict) => {
+                        self.update_record_signed(
+                            zone,
+                            name,
+                            record_type,
+                            None,
+                            updates[i].1.clone(),
+                        )
+                        .await
+                    }
+                    other => other,
+                });
+            }
+        }
+        Ok(out
+            .into_iter()
+            .map(|r| r.unwrap_or_else(|| Err(Error::NotFound)))
+            .collect())
+    }
+
     /// One `records/modify` of many updates, not atomic; each record's own outcome.
     async fn modify_many(
         &self,
@@ -2955,6 +3034,39 @@ mod trouble_tests {
                 .all_records("Reminders", Some(empty))
                 .await
                 .unwrap_or_else(|e| panic!("{empty:?} should send no cursor at all: {e}"));
+        }
+    }
+
+    /// A gateway in front of CloudKit down (502, 504) is a wait, never a refusal the outbox
+    /// counts toward holding the change; CloudKit's own 500 that stays is a fault, said in words
+    /// rather than as the error page's HTML.
+    #[tokio::test]
+    async fn a_gateway_down_is_a_wait_and_a_500_page_is_words() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path_regex(r"com\.apple\.notes/.*/records/modify$"))
+            .respond_with(ResponseTemplate::new(502).set_body_string("<html>Bad Gateway</html>"))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path_regex(r"com\.apple\.reminders/.*/records/modify$"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("<html>Oops</html>"))
+            .mount(&server)
+            .await;
+        let http = reqwest::Client::new();
+        let uri = server.uri();
+        let _notes = Unheld(format!("{uri}/com.apple.notes"));
+        let _reminders = Unheld(format!("{uri}/com.apple.reminders"));
+        let gateway = client(&http, &uri, "com.apple.notes")
+            .delete_record("Notes", "N1")
+            .await;
+        assert!(matches!(gateway, Err(Error::Busy(None))), "{gateway:?}");
+        let broken = client(&http, &uri, "com.apple.reminders")
+            .delete_record("Reminders", "R1")
+            .await;
+        match broken {
+            Err(Error::Protocol(why)) => assert!(!why.contains('<'), "{why}"),
+            other => panic!("{other:?}"),
         }
     }
 

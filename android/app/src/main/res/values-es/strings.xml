@@ -372,6 +372,7 @@
     <string name="photos_span">%1$s – %2$s</string>
     <string name="photos_show_hidden">Mostrar fotos ocultas</string>
     <string name="photos_show_hidden_detail">Las fotos ocultas siguen ocultas hasta que las desbloquees.</string>
+    <string name="photos_hidden_needs_lock">Configura un bloqueo de pantalla en este teléfono para abrir Oculto.</string>
     <string name="photos_upload_unreadable">No se han podido leer estos elementos para subirlos.</string>
     <string name="photos_upload_without_names">Subiendo sin sus nombres originales ni ubicaciones.</string>
     <string name="photos_upload_without_places">Subiendo sin los lugares donde se hicieron.</string>
@@ -705,10 +706,19 @@
     <string name="signout_calendar_copy">%1$s (copia)</string>
     <!-- The launcher entries' names (AndroidManifest.xml): with iCloud Sync first, as on the desktop,
          so they aren't mistaken for other apps called Photos or Drive. -->
+<<<<<<< HEAD
     <string name="launcher_notes">iCloud Sync Notas</string>
     <string name="launcher_reminders">iCloud Sync Recordatorios</string>
     <string name="launcher_photos">iCloud Sync Fotos</string>
     <string name="launcher_drive">iCloud Sync Drive</string>
+=======
+    <string name="launcher_notes">Skykeep Notas</string>
+    <string name="launcher_reminders">Skykeep Recordatorios</string>
+    <string name="launcher_photos">Skykeep Fotos</string>
+    <string name="launcher_drive">Skykeep Drive</string>
+    <string name="launcher_each">Mostrar cada app en el cajón de apps</string>
+    <string name="launcher_each_detail">Desactivado: solo queda el icono de Skykeep, con todas las apps dentro.</string>
+>>>>>>> upstream/main
 
     <!-- Settings › Report a Problem (ui/ReportPage.kt, ui/ProblemReport.kt) -->
     <string name="report_title">Informar de un problema</string>

@@ -361,6 +361,7 @@
     <string name="photos_span">%1$s – %2$s</string>
     <string name="photos_show_hidden">Afficher les photos masquées</string>
     <string name="photos_show_hidden_detail">Les photos masquées le restent tant que vous ne les déverrouillez pas.</string>
+    <string name="photos_hidden_needs_lock">Définissez un verrouillage de l’écran sur ce téléphone pour ouvrir Masquées.</string>
     <string name="photos_upload_unreadable">Ces éléments n’ont pas pu être lus pour l’envoi.</string>
     <string name="photos_upload_without_names">Envoi sans leurs noms d’origine ni leurs lieux.</string>
     <string name="photos_upload_without_places">Envoi sans les lieux de prise de vue.</string>
@@ -662,10 +663,19 @@
     <string name="signout_calendar_copy">%1$s (copie)</string>
     <!-- The launcher entries' names (AndroidManifest.xml): with iCloud Sync first, as on the desktop,
          so they aren't mistaken for other apps called Photos or Drive. -->
+<<<<<<< HEAD
     <string name="launcher_notes">iCloud Sync Notes</string>
     <string name="launcher_reminders">iCloud Sync Rappels</string>
     <string name="launcher_photos">iCloud Sync Photos</string>
     <string name="launcher_drive">iCloud Sync Drive</string>
+=======
+    <string name="launcher_notes">Skykeep Notes</string>
+    <string name="launcher_reminders">Skykeep Rappels</string>
+    <string name="launcher_photos">Skykeep Photos</string>
+    <string name="launcher_drive">Skykeep Drive</string>
+    <string name="launcher_each">Afficher chaque app dans le tiroir d’apps</string>
+    <string name="launcher_each_detail">Désactivé : seule l’icône de Skykeep reste, avec chaque app à l’intérieur.</string>
+>>>>>>> upstream/main
 
     <!-- Settings › Report a Problem (ui/ReportPage.kt, ui/ProblemReport.kt) -->
     <string name="report_title">Signaler un problème</string>

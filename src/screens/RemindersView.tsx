@@ -46,6 +46,7 @@ import {
 } from "../lib/ipc";
 import { Arriving } from "../components/EmptyState";
 import { useArriving, useRevision } from "../lib/sync";
+import { onFlush } from "../lib/flush";
 import { Picker } from "../components/Picker";
 import { RowMenu, type MenuEntry } from "../components/RowMenu";
 import { Glyph, ListEmblem, type GlyphName, EMBLEM_PICKER } from "../components/Glyph";
@@ -416,12 +417,27 @@ export function RemindersView() {
    *  was a thousand walks of it per draw. */
   const listById = useMemo(() => new Map(lists.map((l) => [l.guid, l])), [lists]);
   const focusedBeforePress = useRef<Element | null>(null);
+  // A field being typed in is saved as it is left (its blur). Quit, sign-out and a real close
+  // leave no field (lib/flush.ts): before the window goes, the field is left, so what was typed
+  // is written down as a click away would have, and given a moment to reach the library.
+  useEffect(
+    () =>
+      onFlush(async () => {
+        const typing = document.activeElement as HTMLElement | null;
+        if (typing && (typing.matches("input, textarea") || typing.isContentEditable)) {
+          typing.blur();
+          await new Promise((done) => setTimeout(done, 300));
+        }
+      }),
+    [],
+  );
   /** A reminder's menu, from a right-click on its row. */
   const [rowMenu, setRowMenu] = useState<{ reminder: Reminder; at: { x: number; y: number; alignRight: boolean } } | null>(null);
   /** A list's menu, from its ⋯ or a right-click. */
   const [listMenu, setListMenu] = useState<{ list: ReminderList; at: { x: number; y: number; alignRight: boolean } } | null>(null);
   /** A custom smart list's menu, from its row's ⋯ or a right-click. */
   const [smartMenu, setSmartMenu] = useState<{ list: ReminderSmartList; at: { x: number; y: number; alignRight: boolean } } | null>(null);
+  const [sectionMenu, setSectionMenu] = useState<{ guid: string; at: { x: number; y: number; alignRight: boolean } } | null>(null);
   /** The smart list editor: a new one (`list` null), or the list being changed. */
   const [smartEdit, setSmartEdit] = useState<{ list: ReminderSmartList | null } | null>(null);
   /** The list whose List Details sheet is open. */
@@ -1256,6 +1272,40 @@ export function RemindersView() {
       setError(messageOf(e));
     }
     await readItemsRef.current().catch(() => {});
+  };
+  /** A section moved one place up (-1) or down (1): shown at once, then the order sent to Apple. */
+  const moveSection = async (guid: string, by: -1 | 1) => {
+    const ordered = listSections.map((x) => x.guid);
+    const at = ordered.indexOf(guid);
+    const to = at + by;
+    if (!REMINDER_DETAIL_WRITES || at < 0 || to < 0 || to >= ordered.length) return;
+    [ordered[at], ordered[to]] = [ordered[to], ordered[at]];
+    const listGuidOf = listSections[at].listGuid;
+    setListSections((was) => ordered.flatMap((g) => was.filter((x) => x.guid === g)));
+    try {
+      await remindersApi.sectionsOrder(listGuidOf, ordered);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+    await readItemsRef.current().catch(() => {});
+  };
+  /** A section deleted with every reminder in it, as on the iPhone, after asking. */
+  const deleteSection = async (section: ReminderSection) => {
+    const sure = await confirm({
+      title: t("reminders.deleteTitle", { title: section.title }),
+      body: t("reminders.deleteSectionBody"),
+      action: t("reminders.delete"),
+      danger: true,
+      symbol: "trash",
+    });
+    if (!sure) return;
+    setListSections((was) => was.filter((x) => x.guid !== section.guid));
+    try {
+      await remindersApi.sectionDelete(section.listGuid, section.guid);
+    } catch (e) {
+      setError(messageOf(e));
+    }
+    await Promise.all([readItemsRef.current(), readLists()]).catch(() => {});
   };
   const renameSection = async (section: ReminderSection, title: string) => {
     if (!REMINDER_DETAIL_WRITES || !title.trim() || title.trim() === section.title) return;
@@ -2856,6 +2906,14 @@ export function RemindersView() {
                       data-line={head}
                       style={section.colour ? { color: section.colour } : undefined}
                       data-section={inList ? section.key : undefined}
+                      onContextMenu={
+                        inList && REMINDER_DETAIL_WRITES && listSections.some((x) => x.guid === section.key)
+                          ? (e) => {
+                              e.preventDefault();
+                              setSectionMenu({ guid: section.key, at: { x: e.clientX, y: e.clientY, alignRight: false } });
+                            }
+                          : undefined
+                      }
                       onDoubleClick={
                         inList && REMINDER_DETAIL_WRITES && section.key !== "loose" && !section.key.startsWith(STAND_IN)
                           ? () => setNamingSection(section.key)
@@ -2973,6 +3031,24 @@ export function RemindersView() {
           })()}
         />
       )}
+      {sectionMenu && (() => {
+        const at = listSections.findIndex((x) => x.guid === sectionMenu.guid);
+        const section = listSections[at];
+        if (!section) return null;
+        return (
+          <RowMenu
+            at={sectionMenu.at}
+            onClose={() => setSectionMenu(null)}
+            entries={[
+              { label: t("reminders.renameSectionMenu"), run: () => setNamingSection(section.guid) },
+              ...(at > 0 ? [{ label: t("reminders.moveSectionUp"), run: () => void moveSection(section.guid, -1) }] : []),
+              ...(at < listSections.length - 1 ? [{ label: t("reminders.moveSectionDown"), run: () => void moveSection(section.guid, 1) }] : []),
+              null,
+              { label: t("reminders.deleteSection"), danger: true, run: () => void deleteSection(section) },
+            ]}
+          />
+        );
+      })()}
       {smartMenu && (
         <RowMenu
           at={smartMenu.at}
@@ -3002,7 +3078,7 @@ export function RemindersView() {
       {smartEdit && (
         <SmartListSheet
           list={smartEdit.list}
-          lists={lists}
+          lists={lists.filter((l) => isICloud(l.guid))}
           tags={tags}
           onClose={() => setSmartEdit(null)}
           onSave={(title, rules, colour) => saveSmartList(smartEdit.list, title, rules, colour)}

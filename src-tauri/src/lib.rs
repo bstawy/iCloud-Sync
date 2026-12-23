@@ -54,6 +54,17 @@ mod mount;
 mod mount_photos;
 mod notes_cmds;
 mod outbox;
+mod phone;
+#[cfg(any(target_os = "linux", windows))]
+mod phone_icons;
+#[cfg(any(target_os = "linux", windows))]
+mod phone_inbox;
+#[cfg(target_os = "linux")]
+mod phone_media;
+#[cfg(windows)]
+mod phone_media_win;
+#[cfg(any(target_os = "linux", windows))]
+mod phone_reply;
 mod photo_cache;
 mod photos;
 #[cfg(windows)]
@@ -1674,7 +1685,7 @@ pub use quince_sync::queue::ACCOUNT_KEY;
 /// are public, but which ones a person follows (a team's rota, a school's term dates) says
 /// something about them, and on a shared computer it was shown to whoever signed in next.
 /// Reloaded whenever the account changes (`load_subscriptions`).
-const ACCOUNT_FILES: [&str; 18] = [
+const ACCOUNT_FILES: [&str; 19] = [
     "library.db",
     "library.db-wal",
     "subscriptions.json",
@@ -1691,6 +1702,8 @@ const ACCOUNT_FILES: [&str; 18] = [
     "faces",
     // A reminder's pictures: one account's, set aside and removed with the rest of it.
     "reminder-media",
+    // An event's attachments, as opened: one account's files (contracts, tickets).
+    "event-files",
     // The unfinished Drive downloads (`download_journal`): the account's file names and ids,
     // offered again to whoever signs in next if left here.
     "downloads",
@@ -3379,13 +3392,24 @@ fn save_subscriptions(
 /// only for an account kept there), the host of each calendar
 /// subscribed to, which only its own client can reach, and GitHub's release servers, which
 /// only the updater's client can reach (`quince_auth::releases::RELEASE_HOSTS`) — listed only
-/// for a copy that updates itself, since no other ever contacts them.
+/// for a copy that updates itself, since no other ever contacts them. And while the iPhone is
+/// on, the App Store's lookup and Apple's image servers, for its apps' icons (phone_icons.rs).
 #[derive(serde::Serialize)]
 struct Reach {
     accounts: Vec<String>,
     apple: Vec<&'static str>,
     subscribed: Vec<String>,
     updates: Vec<&'static str>,
+    iphone: Vec<&'static str>,
+}
+
+/// The hosts reached for the iPhone's apps' icons, while the iPhone is on.
+fn iphone_reach() -> Vec<&'static str> {
+    #[cfg(any(target_os = "linux", windows))]
+    if phone::phone_view().enabled {
+        return phone_icons::HOSTS.to_vec();
+    }
+    Vec::new()
 }
 
 #[tauri::command]
@@ -3417,6 +3441,7 @@ async fn network_reach(
         } else {
             Vec::new()
         },
+        iphone: iphone_reach(),
     })
 }
 
@@ -4642,24 +4667,13 @@ async fn reminder_list_emblem(
 }
 
 #[tauri::command]
-async fn reminder_list_delete(
-    list_guid: String,
-    auth: State<'_, Auth>,
-    data: State<'_, Data>,
-) -> UiResult<()> {
+async fn reminder_list_delete(list_guid: String, data: State<'_, Data>) -> UiResult<()> {
     icloud_only(&list_guid)?;
-    let (http, root, params) = cloudkit_context(&auth).await?;
-    quince_icloud::reminders::delete_list_cloudkit(&http, &root, params.clone(), &list_guid)
-        .await
-        .map_err(|e| e.to_string())?;
-    // Gone at once: Apple's change feed can lag the delete it just took, and a re-read alone
-    // left the list in the sidebar until the next pass.
-    data.0
-        .lock()
-        .await
-        .forget_reminder_list(&list_guid)
-        .map_err(|e| e.to_string())?;
-    settle(resync_reminders(&http, &root, params, &data).await)
+    // Gone at once, its reminders with it, and deleted at Apple behind: the window never waits
+    // on Apple, and a delete made offline or just before quitting still happens.
+    outbox::record_list_delete(&mut *data.0.lock().await, &list_guid).map_err(|e| e.to_string())?;
+    outbox::kick();
+    Ok(())
 }
 
 /// A refresh after a write that reached Apple. Failing, it is not the write failing: the
@@ -8050,7 +8064,21 @@ mod linux_tray {
             };
             // In the window's language (words.rs); `refresh` lays it out again when that changes.
             use crate::words;
-            vec![
+            let mut menu = Vec::new();
+            if let Some(line) = crate::phone::tray_line() {
+                menu.push(
+                    StandardItem {
+                        label: line,
+                        activate: Box::new(|tray: &mut Self| {
+                            tray.on_main(crate::apps::open_skykeep)
+                        }),
+                        ..Default::default()
+                    }
+                    .into(),
+                );
+                menu.push(MenuItem::Separator);
+            }
+            menu.extend([
                 item(words::NOTES.get(), |app| crate::apps::open(app, "notes")),
                 item(words::REMINDERS.get(), |app| {
                     crate::apps::open(app, "reminders");
@@ -8066,7 +8094,8 @@ mod linux_tray {
                 MenuItem::Separator,
                 item(words::OPEN_SKYKEEP.get(), crate::apps::open_skykeep),
                 item(words::QUIT_SKYKEEP.get(), |app| shutdown(app, 0)),
-            ]
+            ]);
+            menu
         }
         // A panel restarting, or not there yet: the icon comes back when it does. Either way
         // whether a host is there is asked again, so closing the window knows (TRAY_HOST).
@@ -8275,7 +8304,15 @@ fn tray_menu<M: Manager<tauri::Wry>>(app: &M) -> tauri::Result<tauri::menu::Menu
     )?;
     let quit = MenuItem::with_id(app, "quit", words::QUIT_SKYKEEP.get(), true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
+    let phone_line = PredefinedMenuItem::separator(app)?;
+    // The iPhone, as a Mac's Batteries widget shows it (phone.rs), opening Skykeep.
+    let phone = phone::tray_line()
+        .map(|said| MenuItem::with_id(app, "skykeep", said, true, None::<&str>))
+        .transpose()?;
     let mut items: Vec<&dyn tauri::menu::IsMenuItem<_>> = Vec::new();
+    if let Some(phone) = &phone {
+        items.extend([phone as &dyn tauri::menu::IsMenuItem<_>, &phone_line]);
+    }
     items.extend(
         apps_items
             .iter()
@@ -8285,7 +8322,7 @@ fn tray_menu<M: Manager<tauri::Wry>>(app: &M) -> tauri::Result<tauri::menu::Menu
     Menu::with_items(app, &items)
 }
 
-/// The tray's menu again, in a new language.
+/// The tray's menu again: in a new language, or with the iPhone's line changed.
 async fn refresh_tray(app: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     {
@@ -8539,6 +8576,8 @@ macro_rules! with_commands {
                 mount::photos_folder_status,
                 mount::photos_folder_set,
                 mount::photos_folder_open,
+                mount::drive_folder_move,
+                mount::photos_folder_move,
                 photos::photo_video_turn,
                 photos::photo_video_zoom,
                 photos::photos_set_flag,
@@ -8623,6 +8662,7 @@ macro_rules! with_commands {
                 apps::note_window_open,
                 notes_cmds::note_attach_file,
                 notes_cmds::note_attach_preview,
+                notes_cmds::note_paste_picture,
                 notes_cmds::note_attach_enabled,
                 reminders_cmds::reminder_detail,
                 reminders_cmds::reminder_more,
@@ -8642,6 +8682,21 @@ macro_rules! with_commands {
                 reminders_cmds::reminder_early_alert_set,
                 reminders_cmds::reminder_section_create,
                 reminders_cmds::reminder_section_rename,
+                reminders_cmds::reminder_section_delete,
+                reminders_cmds::reminder_sections_order,
+                phone::phone_view,
+                phone::phone_set_enabled,
+                phone::phone_inbox_set_enabled,
+                phone::phone_apps,
+                phone::phone_set_previews,
+                phone::phone_reply_info,
+                phone::phone_reply_send,
+                phone::phone_reply_close,
+                phone::phone_forget,
+                phone::phone_bluetooth_on,
+                phone::phone_app_set_allowed,
+                phone::phone_pair,
+                phone::phone_cancel_pair,
                 reminders_cmds::reminder_section_move,
                 drive_sync_folder,
                 drive_children,
@@ -8801,7 +8856,8 @@ pub fn run(context: fn() -> tauri::Context<tauri::Wry>) {
                 })
                 .skip_initial_state(apps::NOTE_WINDOW)
                 .skip_initial_state("main")
-                .skip_initial_state(intake::CAPTURE_WINDOW);
+                .skip_initial_state(intake::CAPTURE_WINDOW)
+                .skip_initial_state("reply");
             for (key, _) in apps::APPS {
                 kept = kept.skip_initial_state(&apps::label(key));
             }
@@ -9318,6 +9374,16 @@ pub fn run(context: fn() -> tauri::Context<tauri::Wry>) {
             }
             alerts::spawn(app.handle().clone());
             alerts::spawn_events(app.handle().clone());
+            // The iPhone's notifications, when the person turned them on (phone.rs).
+            phone::resume(app.handle());
+            // Files from the iPhone, when turned on (phone_inbox.rs).
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                let handle = app.handle().clone();
+                if phone::proven::files() {
+                    tauri::async_runtime::spawn(async move { phone_inbox::resume(&handle).await });
+                }
+            }
             backup::init(app.handle());
             #[cfg(windows)]
             {

@@ -941,3 +941,108 @@ fn an_editors_backup_stays_here_and_the_save_keeps_the_file() {
     assert!(world.uploads.lock().unwrap().is_empty());
     drop(session);
 }
+
+/// The app killed part way through copying a large file in: at the next start the half that
+/// was written is kept and shown, read without being sent, and never put at Apple as the file.
+/// Copied again, it goes. Before the fix the journal named it as finished from the moment it
+/// was made, and the half was uploaded at the next start.
+#[test]
+fn a_file_cut_off_by_a_stop_is_kept_and_not_sent() {
+    if !Path::new("/dev/fuse").exists() {
+        return;
+    }
+    let world = Arc::new(World::default());
+    world
+        .folders
+        .lock()
+        .unwrap()
+        .insert(ROOT.into(), Vec::new());
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (cache, staging, at) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    // As the journal stood when the app was killed during the copy.
+    {
+        let w = quince_vfs::writes::Writes::new(staging.path()).unwrap();
+        let staged = w.staging(9, "Big.iso");
+        std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
+        std::fs::write(&staged, b"the first half").unwrap();
+        w.hold(9, |_| quince_vfs::writes::Pending {
+            folder: ROOT.into(),
+            name: "Big.iso".into(),
+            replaces: None,
+            open: 0,
+            dirty: true,
+            generation: 1,
+            modified: std::time::SystemTime::now(),
+            sender: false,
+            quiet_since: None,
+            sending: false,
+            settled: false,
+            failure: None,
+            writing: true,
+        });
+    }
+    let session = mount(&world, &rt, at.path(), cache.path(), staging.path());
+    let file = at.path().join("Big.iso");
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        b"the first half",
+        "kept and shown"
+    );
+    std::thread::sleep(Duration::from_millis(3500));
+    assert!(
+        world.uploads.lock().unwrap().is_empty(),
+        "never sent as finished"
+    );
+    std::fs::write(&file, b"the whole of it").unwrap();
+    assert!(
+        settled(&world, "Big.iso", b"the whole of it"),
+        "copied again, it goes: {:?}",
+        world.names(ROOT)
+    );
+    drop(session);
+}
+
+/// A new file Apple already took, its answer lost (the connection cut, Skykeep stopped before it
+/// heard), is sent again: found there byte for byte the same, it is that file, never a conflicted
+/// copy of itself beside it. A file of the name that differs at all is someone else's: kept apart.
+#[test]
+fn a_new_file_apple_took_without_answering_is_never_a_copy_of_itself() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = DriveItem {
+        drivewsid: ROOT.into(),
+        parent_id: None,
+        name: String::new(),
+        extension: None,
+        kind: "FOLDER".into(),
+        size: None,
+        child_count: None,
+        created_at: None,
+        modified_at: None,
+        etag: None,
+        share: None,
+    };
+    for (there, copied) in [
+        (&b"the same words"[..], false),
+        (&b"other words!!!"[..], true),
+    ] {
+        let world = Arc::new(World::default());
+        world.file(ROOT, "Report.txt", there);
+        let staged = dir.path().join("Report.txt");
+        std::fs::write(&staged, b"the same words").unwrap();
+        let apple = Apple(Arc::clone(&world));
+        let sent = rt
+            .block_on(quince_vfs::writes::send(&apple, &root, &staged, None, None))
+            .unwrap();
+        assert_eq!(sent.conflicted, copied, "{there:?}");
+        assert_eq!(
+            world.uploads.lock().unwrap().len(),
+            usize::from(copied),
+            "uploaded only when it is someone else's"
+        );
+    }
+}

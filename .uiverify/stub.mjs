@@ -1316,6 +1316,8 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "photos_folder_status": if (window.__folderStatusFails) throw window.__folderStatusFails; return window.__photosFolder ??= { on: false, path: "/home/test/iCloud Photos", problem: null };
         case "photos_folder_set": return (window.__photosFolder = { on: args.on, path: "/home/test/iCloud Photos", problem: null });
         case "photos_folder_open": (window.__opened ??= []).push("photos"); return null;
+        case "drive_folder_move": return (window.__driveFolder = { ...(window.__driveFolder ?? { on: false, problem: null }), path: `${args.path}/iCloud Drive`, chosen: true });
+        case "photos_folder_move": return (window.__photosFolder = { ...(window.__photosFolder ?? { on: false, problem: null }), path: `${args.path}/iCloud Photos`, chosen: true });
         case "photo_video_zoom": return window.__zoom ?? 1;
         case "photo_video_turn": (window.__turnAsks ??= []).push(args); return window.__turn ?? [1, 0, 0, 1];
         case "contacts_import": (window.__imports ??= []).push(args); return window.__importAnswer ?? [2, 0, 0];
@@ -1622,7 +1624,8 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "frost_choose":     (window.__frostChosen ??= []).push(args.frosted); window.__frost = { ...window.__frost, chosen: args.frosted }; return { now: false, possible: true, ...window.__frost };
         // LC_TIME, LANG (appearance.rs): null leaves the engine's own language.
         case "network_reach": return { accounts: window.__reachAccounts ?? [], apple: ["apple.com", "icloud.com", "icloud-content.com"], subscribed: window.__reachSubscribed ?? [],
-          updates: (window.__update?.install ?? "here") === "here" ? ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"] : [] };
+          updates: (window.__update?.install ?? "here") === "here" ? ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"] : [],
+          iphone: window.__reachIphone ?? [] };
         // Skykeep's own updates (updates.rs). A test sets `window.__update` (an offer, an install
         // kind); Update and Restart plays the download, then the wait (`__updateHold`: "changes"
         // or "typing", lifted by setting it null), then installing. `__updateFail` fails the download.
@@ -1795,6 +1798,30 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "plugin:window|set_title": (window.__titles ??= []).push(args.value); return null;
         case "plugin:window|close": (window.__closed ??= []).push(args.label); return null;
         // Connections, as connections.rs answers (see `connRows` above).
+        // The iPhone (phone.rs): its view as a suite sets it in window.__phone.
+        case "phone_view":
+          return window.__phone ?? { supported: true, enabled: false, status: "", name: null, battery: null, code: null, snap: false, inbox: false, inboxFolder: "To this computer", previews: true, filesShown: true, forgetShown: true, powerShown: true };
+        case "phone_set_enabled":
+          window.__phone = { ...(window.__phone ?? { supported: true, status: "notPaired", name: null, battery: null, code: null }), enabled: Boolean(args.on) };
+          return window.__phone;
+        case "phone_apps": return window.__phoneApps ?? [];
+        case "phone_set_previews":
+          window.__phone = { ...(window.__phone ?? {}), previews: Boolean(args.on) };
+          return window.__phone;
+        case "phone_forget": return null;
+        case "phone_bluetooth_on": return null;
+        case "phone_reply_info": return window.__replyView ?? { from: "Asha Rao", said: "Are we still on for dinner tonight?", face: null };
+        case "phone_reply_send": if (window.__replyFail) throw window.__replyFail; return null;
+        case "phone_reply_close": return null;
+        case "phone_app_set_allowed":
+          window.__phoneApps = (window.__phoneApps ?? []).map((a) => a.id === args.id ? { ...a, allowed: Boolean(args.allowed) } : a);
+          return window.__phoneApps;
+        case "phone_inbox_set_enabled":
+          window.__phone = { ...(window.__phone ?? { supported: true, enabled: false, status: "", name: null, battery: null, code: null, snap: false, inboxFolder: "To this computer" }), inbox: Boolean(args.on) };
+          return window.__phone;
+        case "phone_pair":
+        case "phone_cancel_pair":
+          return null;
         case "connections_list":
           (window.__connCalls ??= []).push([cmd, args]);
           if (window.__connListFails) throw window.__connListFails;
@@ -1817,7 +1844,10 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
           connTell("quince://connections-changed");
           return { connection: connView(row), setup: { command, args: ["mcp"], env,
             json: JSON.stringify({ mcpServers: { skykeep: { command, args: ["mcp"], env } } }, null, 2),
-            claudeCode: `claude mcp add skykeep --transport stdio --scope user --env SKYKEEP_CONNECTION=${key} -- ${command} mcp` } };
+            claudeCode: `claude mcp add skykeep --transport stdio --scope user --env SKYKEEP_CONNECTION=${key} -- ${command} mcp`,
+            codex: `codex mcp add skykeep --env SKYKEEP_CONNECTION=${key} -- ${command} mcp`,
+            gemini: `gemini mcp add --scope user -e SKYKEEP_CONNECTION=${key} skykeep ${command} mcp`,
+            vscode: JSON.stringify({ servers: { skykeep: { type: "stdio", command, args: ["mcp"], env } } }, null, 2) } };
         }
         case "connections_rename": {
           (window.__connCalls ??= []).push([cmd, args]);
