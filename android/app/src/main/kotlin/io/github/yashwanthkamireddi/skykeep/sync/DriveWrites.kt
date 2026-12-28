@@ -70,8 +70,8 @@ class DriveSendWorker(context: Context, params: WorkerParameters) : CoroutineWor
       try {
         when (val sent = engine.driveWriteSend(id, copy?.path)) {
           is WriteSent.Sent -> {
-            // The copy is Apple's version now: never fetched again for being older.
-            if (sent.settled) copy?.setLastModified(System.currentTimeMillis()) else again = true
+            if (!sent.settled) again = true
+            finishDriveCache(copy, sent.conflicted, sent.settled)
             if (sent.conflicted) android.util.Log.w("Skykeep", "A file changed on another device first; this phone's went beside it")
             notifyFolder(sent.item.parentId ?: item?.parentId)
           }

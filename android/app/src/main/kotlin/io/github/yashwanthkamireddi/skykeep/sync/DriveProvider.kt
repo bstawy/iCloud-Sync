@@ -181,7 +181,7 @@ class DriveProvider : DocumentsProvider() {
     val documentId = inner(openedId)
     val item = engine.driveItem(documentId) ?: throw java.io.FileNotFoundException("not in iCloud Drive")
     val parsed = ParcelFileDescriptor.parseMode(mode)
-    val writing = parsed and (ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_READ_WRITE) != 0
+    val writing = opensForWrite(parsed)
     val file = copyOf(item)
     if (writing) return@engineCall openToWrite(item, file, parsed)
     // A save not yet at Apple is the newest there is: read from where it is held.
