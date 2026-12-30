@@ -390,6 +390,7 @@
     <string name="drive_move">Move</string>
     <string name="drive_download">Download</string>
     <string name="drive_move_failed">Moving %1$s didn\'t reach iCloud.</string>
+    <string name="drive_downloaded">Saved %1$s to Downloads.</string>
     <string name="drive_download_failed">%1$s couldn\'t be downloaded.</string>
     <plurals name="drive_items">
     <item quantity="one">%1$d item</item>

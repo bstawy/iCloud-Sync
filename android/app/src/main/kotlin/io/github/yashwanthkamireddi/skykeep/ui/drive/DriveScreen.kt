@@ -1,6 +1,12 @@
 package io.github.yashwanthkamireddi.skykeep.ui.drive
 
+import android.content.ContentValues
+import android.content.Context
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -204,14 +210,24 @@ fun DrivePage(engine: AccountInterface, key: Key, nav: Nav) {
     )
   }
 
+  /**
+   * Downloaded to the phone's Downloads folder, where every file manager sees it: the file is
+   * fetched whole first when the copy here is not current, then written through MediaStore as
+   * this app's own file, so no storage permission is asked for. A name already in Downloads is
+   * kept beside the new copy, never written over.
+   */
   fun download(item: DItem) {
     downloading = downloading + item.id
     Work.scope.launch {
       val copy = DriveFiles.copyOf(context, item)
-      val failed = runCatching { engine.driveDownload(item.id, copy.path) }.isFailure
+      val failed = runCatching {
+        if (DriveFiles.stale(copy, item)) engine.driveDownload(item.id, copy.path)
+        check(saveToDownloads(context, item, copy))
+      }.isFailure
       withContext(Dispatchers.Main) {
         downloading = downloading - item.id
         if (failed) problem = context.getString(R.string.drive_download_failed, item.name)
+        else Toast.makeText(context, context.getString(R.string.drive_downloaded, item.name), Toast.LENGTH_SHORT).show()
       }
     }
   }
@@ -339,7 +355,7 @@ private class ItemActs(
   val delete: (DItem) -> Unit,
 )
 
-/** Held: Rename, Move, Share, Download (a file not whole on the phone), Delete, as the Files app's menu. */
+/** Held: Rename, Move, Share, Download (to the phone's Downloads folder), Delete, as the Files app's menu. */
 @Composable
 private fun ItemMenu(item: DItem, expanded: Boolean, acts: ItemActs, onDismiss: () -> Unit) {
   val context = LocalContext.current
@@ -351,7 +367,7 @@ private fun ItemMenu(item: DItem, expanded: Boolean, acts: ItemActs, onDismiss: 
     entry(R.string.drive_move, R.drawable.ic_folder, acts.move)
     if (!item.folder) {
       entry(R.string.action_share, R.drawable.ic_share, acts.share)
-      if (remember(item) { DriveFiles.stale(DriveFiles.copyOf(context, item), item) }) entry(R.string.drive_download, R.drawable.ic_download, acts.download)
+      entry(R.string.drive_download, R.drawable.ic_download, acts.download)
     }
     DropdownMenuItem(
       text = { Text(stringResource(R.string.action_delete), color = error) },
@@ -482,5 +498,29 @@ private fun StorageFoot(used: Long, total: Long) {
       stringResource(R.string.drive_storage_used, android.text.format.Formatter.formatShortFileSize(context, used), android.text.format.Formatter.formatShortFileSize(context, total)),
       style = MaterialTheme.typography.bodySmall.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+  }
+}
+
+/** Writes [copy] into the Downloads folder through MediaStore; false when Android refuses it. */
+private fun saveToDownloads(context: Context, item: DItem, copy: java.io.File): Boolean {
+  val resolver = context.contentResolver
+  val values = ContentValues().apply {
+    put(MediaStore.Downloads.DISPLAY_NAME, item.name)
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.name.substringAfterLast('.', "").lowercase())
+      ?.let { put(MediaStore.Downloads.MIME_TYPE, it) }
+    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+    put(MediaStore.Downloads.IS_PENDING, 1)
+  }
+  val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+  return try {
+    resolver.openOutputStream(uri)?.use { out -> copy.inputStream().use { it.copyTo(out) } }
+      ?: error("no stream")
+    values.clear()
+    values.put(MediaStore.Downloads.IS_PENDING, 0)
+    resolver.update(uri, values, null, null)
+    true
+  } catch (e: Exception) {
+    resolver.delete(uri, null, null)
+    false
   }
 }
