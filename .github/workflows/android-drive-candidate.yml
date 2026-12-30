@@ -1,0 +1,108 @@
+name: Android Drive fix build
+on:
+  push:
+    branches: [bug-fix/read-only-drive-opens]
+permissions:
+  contents: read
+env:
+  BUILD_TOOLS: "37.0.0"
+jobs:
+  android-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      # The Gradle :app:engineLicences task runs `cargo about`; upstream
+      # installs it in linux.yml, so install it here too. (Plain
+      # `cargo install cargo-about` does NOT install the binary: it needs
+      # the `cli` feature, so use the same prebuilt install as upstream.)
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-about@0.9.3
+      - name: Apply branding (icons + names from branding/icons)
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 branding/apply-branding.py
+      - name: The release build, unsigned
+        working-directory: android
+        # Gradle plugin resolution from the plugin portal flakes
+        # occasionally (run 3 failed in 16s resolving the foojay plugin,
+        # after runs 1–2 resolved it fine), so retry the build once.
+        run: |
+          for attempt in 1 2; do
+            if ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew --no-daemon assembleRelease; then
+              break
+            fi
+            if [ "$attempt" = 2 ]; then exit 1; fi
+            echo "Gradle attempt $attempt failed, retrying in 60s"
+            sleep 60
+          done
+      - name: Its version is the release's
+        id: version
+        run: |
+          want=$(jq -r .version src-tauri/tauri.conf.json)
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          [ -x "$tools/aapt2" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS" >/dev/null
+          got=$("$tools/aapt2" dump badging android/app/build/outputs/apk/release/app-release-unsigned.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n1)
+          if [ "$got" != "$want" ]; then echo "::error::the app says '$got', the release is $want"; exit 1; fi
+          "$tools/aapt2" dump badging android/app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='io.github.yashwanthkamireddi.skykeep' versionCode='2002'" "$RUNNER_TEMP/badging.txt"
+          echo "version=$got" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  android-sign:
+    needs: android-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: Signed, and checked
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION: ${{ needs.android-build.outputs.version }}
+        run: |
+          set -o pipefail
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          [ -x "$tools/aapt2" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS" >/dev/null
+          key="$RUNNER_TEMP/release.p12"
+          ( umask 077; printf '%s' "$KEYSTORE" | base64 -d > "$key" ) || { echo "::error::ANDROID_KEYSTORE is not base64"; exit 1; }
+          [ -s "$key" ] || { echo "::error::ANDROID_KEYSTORE is empty"; exit 1; }
+          mkdir -p android
+          out="android/iCloudSync-${VERSION}-android.apk"
+          if ! "$tools/zipalign" -c -v -P 16 4 unsigned/app-release-unsigned.apk > "$RUNNER_TEMP/align.txt"; then
+            grep -v "(OK" "$RUNNER_TEMP/align.txt" | tail -n 20
+            echo "::error::the APK is not aligned"; exit 1
+          fi
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:KS_PW --ks-key-alias skykeep --out "$out" unsigned/app-release-unsigned.apk \
+            || { rm -f "$key"; echo "::error::apksigner could not sign with the key"; exit 1; }
+          rm -f "$key"
+          "$tools/apksigner" verify --print-certs "$out" > "$RUNNER_TEMP/certs.txt" || { echo "::error::the signed APK does not verify"; exit 1; }
+          grep -E "certificate (DN|SHA-256 digest):" "$RUNNER_TEMP/certs.txt"
+          # This fork's Android key (regenerated 2026-12-06 for iCloud Sync; no APK was ever published with the earlier key).
+          want=98b55f3258b0ba496451c4069425e648068d80c12fcfa63687b58a281710c15b
+          got=$(sed -n 's/.*certificate SHA-256 digest: \([0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/certs.txt" | sort -u)
+          [ "$got" = "$want" ] || { cat "$RUNNER_TEMP/certs.txt"; echo "::error::signed by '$got', not this fork's key"; exit 1; }
+          (cd android && sha256sum "$(basename "$out")" > SHA256SUMS-android.txt && cat SHA256SUMS-android.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: android/
+          retention-days: 1
+          if-no-files-found: error
