@@ -1725,8 +1725,8 @@ function ReachGroup({ onConnections, onError }: { onConnections: () => void; onE
   const servers = (hosts: string[]) => (hosts.length === 0 ? t("common.none") : t(`settings.serverCount${plural(hosts.length)}`, { count: hosts.length }));
   return (
     <>
-      <h2 className="settings-heading">{t("settings.whatiCloud SyncTalksTo")}</h2>
-      <section className="settings-group settings-reach settings-facts" aria-label={t("settings.whatiCloud SyncTalksTo")}>
+      <h2 className="settings-heading">{t("settings.whatSkykeepTalksTo")}</h2>
+      <section className="settings-group settings-reach settings-facts" aria-label={t("settings.whatSkykeepTalksTo")}>
         <Fact label={t("settings.apple")} value={t("settings.reachIcloud")}>
           <Hosts hosts={apple} /> {t("settings.appleReachDesc")}
         </Fact>

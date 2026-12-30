@@ -100,7 +100,7 @@ export function NextcloudForm({ initial, leaving, contacts = false, onDone, onCa
           {problem ? (
             <p className="cx-subscribe-note is-problem" role="alert">{problem}</p>
           ) : (
-            <p className="cx-subscribe-note">{contacts ? t("contacts.nextcloudFindsContacts") : t("ui.youLlSignInOnYourNextcloudSOwnPageiCloud SyncFindsYo")}</p>
+            <p className="cx-subscribe-note">{contacts ? t("contacts.nextcloudFindsContacts") : t("ui.youLlSignInOnYourNextcloudSOwnPageSkykeepFindsYo")}</p>
           )}
         </>
       )}
