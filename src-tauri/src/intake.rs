@@ -102,26 +102,18 @@ pub struct ImportContact {
 /// capture, or files to import. Whether it asked for either; if not, the caller opens what
 /// it would have opened anyway.
 pub fn arrived(app: &AppHandle, args: &[String], cwd: &Path, this_launch: bool) -> bool {
+    // Opened through the alerts' address (Windows), which any web page can link to: that
+    // address and nothing else on the line. A second launch's line reaches the copy running
+    // joined with `|` and split there again, so `skykeep-alert:x|--create-note|…` in a link
+    // made notes, and `|--send-to-iphone|C:\…` sent a file.
+    if let Some(address) = crate::alerts::opened_by_address(args) {
+        if let Some(asked) = crate::alerts::asked(address) {
+            crate::alerts::on_asked(app, asked, this_launch);
+        }
+        return true;
+    }
     // Started (or found running) by `skykeep mcp`: nothing to show (connections.rs).
     if crate::connections::woken(app, args, this_launch) {
-        return true;
-    }
-    // A press on an iPhone notification's toast button (Windows): the iPhone's own action, or
-    // its code copied, with no window.
-    if let Some(asked) = crate::phone::asked(args) {
-        crate::phone::on_asked(app, asked);
-        return true;
-    }
-    // A press on a received file's toast (Windows): opened or shown in its folder.
-    #[cfg(any(target_os = "linux", windows))]
-    if let Some((key, action)) = crate::phone_inbox::asked(args) {
-        crate::phone_inbox::on_asked(app, key, &action);
-        return true;
-    }
-    // A press on a reminder's or an event's toast (Windows): answered here, whether it started
-    // Skykeep or was handed to the copy running, with no window unless it was to open one.
-    if let Some(asked) = crate::alerts::asked(args) {
-        crate::alerts::on_asked(app, asked, this_launch);
         return true;
     }
     // Send to iPhone, from a file manager: sent, and no window opened for it.
@@ -195,7 +187,7 @@ async fn read(app: &AppHandle, path: &Path) -> (&'static str, Arrival) {
         Ok(text) => text,
         Err(reason) => return (key, Arrival::Unreadable { file, reason }),
     };
-    let data = app.state::<crate::Data>();
+    let data = app.state::<crate::state::Data>();
     if contacts_file {
         // Beside a sync pass, not in the writer's turn (desktop audit H1).
         let book = data
@@ -304,7 +296,7 @@ pub fn capture(app: &AppHandle, kind: &'static str) {
         Ok(window) => {
             crate::first_show::owe(&window);
             // Where it was left, now that it is made (#62: never inside the window-ready hook).
-            crate::restore_window_state(&window);
+            crate::windows::restore_window_state(&window);
             // Shown anyway if the page never says it is drawn — unless closed meanwhile.
             crate::first_show::fallback(&window);
         }
@@ -337,7 +329,7 @@ pub fn intake_capture_close(app: AppHandle) {
 /// Async: it can make Skykeep's window (see apps::app_open).
 #[tauri::command]
 pub async fn intake_open_main(app: AppHandle) {
-    crate::show_window(&app);
+    crate::windows::show_window(&app);
 }
 
 // ── vCard ───────────────────────────────────────────────────────────────────────────────────
@@ -580,11 +572,15 @@ impl Component {
 
 /// The components of a file, nested as written.
 fn components(text: &str) -> Vec<Component> {
+    // A calendar holds an event, which holds an alarm: three deep. A file of nothing but BEGINs
+    // nested by the million overflowed the stack when it was let go of.
+    const DEEPEST: usize = 16;
     let mut stack: Vec<Component> = Vec::new();
     let mut top = Vec::new();
     for line in unfold(text) {
         let Some(p) = property(&line) else { continue };
         match p.name.as_str() {
+            "BEGIN" if stack.len() >= DEEPEST => return Vec::new(),
             "BEGIN" => stack.push(Component {
                 name: p.value.trim().to_ascii_uppercase(),
                 ..Default::default()

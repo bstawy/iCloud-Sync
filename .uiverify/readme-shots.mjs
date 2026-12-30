@@ -19,6 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { SERVICES, installStub, openScreen, openSettings } from "./stub.mjs";
+import { seedConnections } from "./connections-fixture.mjs";
 import { installDemo, photoLibrary } from "./readme-fixture.mjs";
 import { drawPictures } from "./readme-pictures.mjs";
 
@@ -121,7 +122,7 @@ const pictureFor = (p) => {
 };
 
 /** A window of the app on the demo library, at `scale`, in `scheme`. */
-async function open({ scheme = "light", scale = 2, width = WIN.width, height = WIN.height, screen = "library", cursor = false, storage = {} } = {}) {
+async function open({ scheme = "light", scale = 2, width = WIN.width, height = WIN.height, screen = "library", cursor = false, storage = {}, waiting = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: scheme,
     timezoneId: TZ, locale: "en-US", reducedMotion: "no-preference" });
   await ctx.clock.setFixedTime(NOW);
@@ -133,6 +134,7 @@ async function open({ scheme = "light", scale = 2, width = WIN.width, height = W
   await ctx.addInitScript(installStub, { screen, services: SERVICES, twoFactor: null, notesFixture: true, calendarFixture: true,
     remindersFixture: true, contactsFixture: true, driveFixture: true, demoFixture: true });
   await ctx.addInitScript((s) => { try { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } catch {} }, storage);
+  if (waiting) await ctx.addInitScript(seedConnections, { lines: false, waiting });
   if (cursor) await ctx.addInitScript(fakeCursor);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log(`page error: ${e.message}`));
@@ -140,6 +142,10 @@ async function open({ scheme = "light", scale = 2, width = WIN.width, height = W
   await page.waitForTimeout(600);
   return { ctx, page };
 }
+
+/** Focus off the lists, where a person's is while reading: a focused list draws its selected row
+ *  in the accent, which nobody sees once they click into the note, card or reminder. */
+const unfocus = (page) => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 
 /** Until every picture in view is drawn and the fonts are in: never a half-loaded still. */
 async function settled(page, ms = 400) {
@@ -203,6 +209,15 @@ const SCENES = {
     await openScreen(page, "Photos").catch(() => page.locator(".px").first().waitFor({ state: "attached", timeout: 180000 }));
     await page.waitForTimeout(1800);
     await settled(page, 3000);
+    // The library opens at its newest photos, the month before showing through the glass toolbar
+    // above them. The still starts at the top instead, where nothing is under the toolbar.
+    await page.evaluate(() => { const s = document.querySelector(".px-scroll"); if (s) s.scrollTop = 0; });
+    await settled(page, 1200);
+  },
+  // Skykeep's window as an AI app asks to change something: the card is up by itself.
+  connections: async (page) => {
+    await page.getByRole("button", { name: "Allow", exact: true }).waitFor();
+    await page.waitForTimeout(900);
   },
   settings: async (page) => {
     await openSettings(page);
@@ -253,6 +268,13 @@ async function sizeOf(png) {
  *  At quality 90 the interface's text is indistinguishable from the PNG at half the bytes,
  *  and the README loads that much sooner. */
 function publish(framed, name) {
+  // PNG=1: the full 2x still, lossless and not scaled down, for posts and press.
+  if (process.env.PNG) {
+    const png = path.join(OUT, `${name}.png`);
+    sh("magick", [framed, "-strip", "-define", "png:compression-level=9", png]);
+    console.log(`${path.relative(ROOT, png)}  ${Math.round(fs.statSync(png).size / 1024)} KB`);
+    return;
+  }
   const webp = path.join(OUT, `${name}.webp`);
   sh("magick", [framed, "-strip", "-filter", "Lanczos", "-resize", `${WIDTH}x`, "-quality", "90", "-define", "webp:method=6", webp]);
   console.log(`${path.relative(ROOT, webp)}  ${Math.round(fs.statSync(webp).size / 1024)} KB`);
@@ -263,14 +285,19 @@ const has = (cmd) => { try { execFileSync("sh", ["-c", `command -v ${cmd}`], { s
 // ---- Stills. Those in STORE are also the app stores' screenshots, Skykeep's own window first.
 const STORE = ["settings", "notes", "reminders", "calendar", "photos"];
 const stills = { notes: ["light", "dark"], reminders: ["light", "dark"], calendar: ["light", "dark"], contacts: ["light", "dark"],
-  drive: ["light", "dark"], photos: ["light", "dark"], settings: ["light"] };
+  drive: ["light", "dark"], photos: ["light", "dark"], connections: ["light", "dark"], settings: ["light"] };
+const ASKED = { id: 1, clientId: "c1", clientName: "Claude", service: "reminders", verb: "create", title: "Claude wants to add 3 reminders to Cabin Weekend",
+  action: { act: "reminderAdd", service: "reminders", verb: "create", count: 3, place: "Cabin Weekend" },
+  items: ["Firewood", "Marshmallows", "Board games"].map((title) => ({ title, detail: null, about: null, full: null })) };
 for (const [scene, schemes] of Object.entries(stills)) {
   if (!want(scene)) continue;
   for (const scheme of schemes) {
     // Skykeep's own window is shown whole: the launcher and the three cards under it.
-    const tall = scene === "settings" ? { height: 872 } : {};
+    // The card in a smaller window, or its words are too small to read in the README.
+    const tall = scene === "settings" ? { height: 872 } : scene === "connections" ? { width: 1000, height: 640, waiting: [ASKED] } : {};
     const { ctx, page } = await open({ scheme, ...tall, storage: { "quince.drive.view": "grid" } });
     await SCENES[scene](page);
+    await unfocus(page);
     await settled(page);
     const raw = path.join(WORK, `${scene}-${scheme}.raw.png`);
     await page.screenshot({ path: raw });
@@ -467,6 +494,7 @@ async function windowShot(scene, scheme, { width = WIN.width, height = WIN.heigh
   console.log(`window: ${scene} ${scheme} ${width}x${height}`);
   const { ctx, page } = await open({ scheme, width, height, storage: { "quince.drive.view": "grid" } });
   await SCENES[scene](page);
+  await unfocus(page);
   await settled(page);
   const raw = path.join(WORK, `win-${scene}-${scheme}-${width}x${height}.png`);
   await page.screenshot({ path: raw });
@@ -625,6 +653,7 @@ if (want("store")) {
     for (const name of apps) {
       const { ctx, page } = await open({ scheme, scale: 3840 / STORE_WIN.width, ...STORE_WIN });
       await SCENES[name](page);
+      await unfocus(page);
       await settled(page);
       const out = path.join(DIR, `${String(++n).padStart(2, "0")}-${name}-${scheme}.png`);
       await page.screenshot({ path: out });

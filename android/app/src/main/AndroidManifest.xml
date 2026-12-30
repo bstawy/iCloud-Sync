@@ -30,6 +30,9 @@
     <!-- New photos backed up to iCloud Photos, only when turned on in Settings (PhotoBackup.kt). -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- Known to Skykeep so "Select photos" is said back as that, not as every photo until the app
+         leaves the screen: backup needs them all, and says so (PhotoBackup.allowed). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- Where each backed-up photo was taken: without it Android removes the location from what
          the app reads, and the photo would reach iCloud without it. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
@@ -56,18 +59,18 @@
         android:localeConfig="@xml/locales_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:windowSoftInputMode="adjustResize"
         android:theme="@style/Theme.Skykeep">
-        <!-- singleTop: each app's entry below is an alias of this activity, with its own intent.
-             With Skykeep open, that intent reaches the running screen (onNewIntent), which turns
-             to the app; with the standard mode Android only brought the task forward and the tab
-             stayed. Not singleTask: that clears whatever is over Skykeep in its task (the photo
-             picker, a permission prompt, the update installer) whenever an entry is tapped; here
-             they stay, and the tap only brings the task back to them. -->
+        <!-- singleTop: a widget's, a notification's or a long-press shortcut's intent reaches the
+             running screen (onNewIntent), which turns to what it asks for; with the standard mode
+             Android only brought the task forward and the screen stayed where it was. Not
+             singleTask: that clears whatever is over Skykeep in its task (the photo picker, a
+             permission prompt, the update installer); here they stay. -->
         <activity
             android:name=".MainActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Skykeep.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -76,10 +79,11 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Each app in the launcher with its own name and icon, as on the desktop, opening
-             Skykeep straight at that app: the meta-data names it (MainActivity.launchedApp,
-             ui/Launchers.kt). Contacts and Calendar are the phone's own apps. Settings › Show each
-             app in the app drawer turns these four off (LauncherEntries); MainActivity, never. -->
+        <!-- Each app in the launcher with its own name and iCloud Sync icon, opening iCloud
+             Sync straight at that app: the meta-data names it (MainActivity.launchedApp,
+             ui/Launchers.kt). Fork-only: upstream removed these in v0.3.0. Account › Settings
+             › Show each app in the app drawer turns these four off (LauncherEntries);
+             MainActivity, never. -->
         <activity-alias
             android:name=".Reminders"
             android:targetActivity=".MainActivity"
@@ -136,6 +140,7 @@
         <!-- Send to iPhone: in every app's Share sheet, for any file. -->
         <activity
             android:name=".ui.ShareActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:label="@string/send_to_iphone"
             android:theme="@style/Theme.Skykeep.Share"
@@ -255,7 +260,7 @@
         <activity
             android:name=".widgets.QuickReminderActivity"
             android:exported="false"
-            android:label="@string/widget_quick_add_name"
+            android:label="@string/reminders_new_reminder"
             android:theme="@style/Theme.Skykeep.Share"
             android:excludeFromRecents="true"
             android:windowSoftInputMode="adjustResize"
@@ -281,30 +286,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_reminders_info" />
-        </receiver>
-
-        <receiver
-            android:name=".widgets.QuickAddWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_quick_add_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_quick_add_info" />
-        </receiver>
-
-        <receiver
-            android:name=".widgets.AgendaWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_agenda_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_agenda_info" />
         </receiver>
     </application>
 

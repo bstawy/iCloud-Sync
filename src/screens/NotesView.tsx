@@ -9,6 +9,7 @@ import { PaneTitle } from "../components/PaneTitle";
 import { Unsent, Waiting } from "../components/Unsent";
 import { useOutbox } from "../lib/outbox";
 import { AppWindow, ArrowDownUp, ChevronLeft, ChevronRight, Folder, FolderOpen, FolderPlus, ListChecks, LockKeyhole, LockKeyholeOpen, Paperclip, Pin, PinOff, Share, SquarePen, Trash2, Users } from "lucide-react";
+import { icon } from "../components/icon";
 import { pickOpen, pickSave } from "../lib/pick";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { invoke } from "@tauri-apps/api/core";
@@ -25,7 +26,7 @@ import { carryRuns, runsFit, sameFormatting } from "./notes/rich";
 import { NoteEditor, PICTURE_KEPT_EVENT, refreshTables, type EditorHandle, type EditorStatus } from "./notes/NoteEditor";
 import { FormatPanel } from "./notes/FormatPanel";
 import { NotePicture } from "./notes/NotePicture";
-import { OPEN_NOTE_EVENT } from "./notes/links";
+import { OPEN_NOTE_EVENT, type NoteLink } from "./notes/links";
 import { useReveal } from "../lib/reveal";
 import { Arriving } from "../components/EmptyState";
 import { useArriving, useRevision } from "../lib/sync";
@@ -33,6 +34,7 @@ import { Picker } from "../components/Picker";
 import { holdTyping } from "../lib/updates";
 import { useClock } from "../lib/when";
 import { onFlush } from "../lib/flush";
+import { ReturnFocus } from "../lib/focus";
 import { composing as imeComposing } from "../lib/keys";
 import { keepSame, same } from "../lib/same";
 import { useChosen, useIsChosen, type Chosen } from "../lib/chosen";
@@ -400,13 +402,13 @@ const NoteRow = memo(function NoteRow({
     >
       <span className="note-row-title">
         {note.locked && (
-          <LockKeyhole className="note-row-lock" size={12} strokeWidth={2.4} aria-label={t("notes.locked")} />
+          <LockKeyhole {...icon("sm")} className="note-row-lock" aria-label={t("notes.locked")} />
         )}
-        <span className="note-row-name"><Found text={wordsOnly(note.title) || t("notes.newNote")} words={found} /></span>
+        <span className="note-row-name" dir="auto"><Found text={wordsOnly(note.title) || t("notes.newNote")} words={found} /></span>
       </span>
       <span className="note-row-meta">
         <span className="note-row-when">{listDate(words, note.modifiedAt)}</span>
-        <span className="note-row-snippet">
+        <span className="note-row-snippet" dir="auto">
           {note.locked ? t("notes.locked") : <Found text={wordsOnly(note.snippet ?? "").slice(0, 120) || t("notes.noAdditionalText")} words={found} />}
         </span>
       </span>
@@ -688,8 +690,8 @@ export function NotesView() {
     let cancelled = false;
     read().catch((e) => {
       if (!cancelled) {
+        // Not `loaded`: what could not be read is not said to be empty.
         setError(messageOf(e));
-        setLoaded(true);
       }
     });
     return () => {
@@ -810,7 +812,10 @@ export function NotesView() {
   // A link to another note, followed: that note opened — from All iCloud when the folder in
   // front does not hold it — or, when it is not in this account's notes, said so.
   const following = useRef<string | null>(null);
-  const follow = (guid: string) => {
+  // The section a link names, for the note it is in: a new one each time a link is followed.
+  const [section, setSection] = useState<{ note: string; id: string } | null>(null);
+  const follow = (guid: string, to: string | null = null) => {
+    setSection(to ? { note: guid, id: to } : null);
     if (notes.some((n) => n.guid === guid)) {
       setOpenGuid(guid);
       setDetail(true);
@@ -825,7 +830,10 @@ export function NotesView() {
     followRef.current = follow;
   });
   useEffect(() => {
-    const on = (e: Event) => followRef.current((e as CustomEvent<string>).detail);
+    const on = (e: Event) => {
+      const { note, section: to } = (e as CustomEvent<NoteLink>).detail;
+      followRef.current(note, to);
+    };
     window.addEventListener(OPEN_NOTE_EVENT, on);
     return () => window.removeEventListener(OPEN_NOTE_EVENT, on);
   }, []);
@@ -896,6 +904,15 @@ export function NotesView() {
    */
   const pending = useRef<{ guid: string; body: string; runs: Run[] | null } | null>(null);
   /**
+   * Edits the library couldn't take (a full disk, a locked file), by their note, with what each
+   * was typed over. Kept until it can: shown when its note is opened again, and tried again with
+   * every sync and save. One slot held them all, and typing in another note dropped the first.
+   */
+  const refused = useRef(new Map<string, { body: string; runs: Run[] | null; from: string | null; fromRuns: Run[] | null }>());
+  const flushAgain = useRef<() => unknown>(() => {});
+  /** How many there are, for an update's restart to wait on (`holdTyping`). */
+  const [heldBack, setHeldBack] = useState(0);
+  /**
    * The text Apple last confirmed for the open note: what an edit began from. Sent with each
    * save, so the save can tell an edit made on another device since and keep both.
    */
@@ -937,8 +954,12 @@ export function NotesView() {
       // which saves the words and leaves Apple's formatting as it is.
       api.noteRuns(openGuid).then((runs) => (Array.isArray(runs) ? runs : []), () => null),
     ])
-      .then(([text, runs]) => {
+      .then(([read, readRuns]) => {
         if (cancelled) return;
+        // Typed here and not taken by the library yet: that, not what the library still holds.
+        const mine = refused.current.get(openGuid);
+        const text = mine ? mine.body : read;
+        const runs = mine ? (mine.runs ?? readRuns) : readRuns;
         setLoadedRuns((cur) => (runs !== null ? { guid: openGuid, runs } : cur?.guid === openGuid ? cur : { guid: openGuid, runs: [] }));
         // The library holds no text for it: not yet arrived, or a note Skykeep can't read.
         // Said as such, never an "Opening…" that never ends; the next read after a sync
@@ -1001,11 +1022,14 @@ export function NotesView() {
 
   const flush = useCallback(() => {
     const run = inFlight.current.then(async () => {
-      const next = pending.current;
+      const waiting = refused.current.entries().next().value;
+      const next = pending.current ?? (waiting ? { guid: waiting[0], body: waiting[1].body, runs: waiting[1].runs } : null);
       if (!next) return;
       pending.current = null;
-      const from = base.current?.guid === next.guid ? base.current.text : null;
-      const fromRuns = base.current?.guid === next.guid ? (base.current.runs ?? null) : null;
+      // Typed over what its first refused save was typed over, which the library still holds.
+      const before = refused.current.get(next.guid);
+      const from = before ? before.from : base.current?.guid === next.guid ? base.current.text : null;
+      const fromRuns = before ? before.fromRuns : base.current?.guid === next.guid ? (base.current.runs ?? null) : null;
       // Straight to the library, which keeps it and sends it behind (the outbox): no controls
       // made busy and no list read again for it — every pause in typing did both, and the next
       // save waited behind that read. The outbox's own word, when it has sent it, reads again.
@@ -1018,11 +1042,16 @@ export function NotesView() {
         return null;
       });
       if (saved === null) {
-        // Not sent: the edit goes back in line (unless newer typing already replaced it), to
-        // go with the next pause, the next sync or leaving the note — never dropped.
-        if (!pending.current) pending.current = next;
+        // Not kept: held for its own note, to go with the next pause, the next sync or leaving
+        // the note — never dropped, whatever is typed in another meanwhile.
+        refused.current.set(next.guid, { body: next.body, runs: next.runs, from, fromRuns });
+        setHeldBack(refused.current.size);
+        ahead.current.delete(next.guid);
         return;
       }
+      if (refused.current.delete(next.guid)) setHeldBack(refused.current.size);
+      // It takes them again: the next one held goes now.
+      if (refused.current.size) window.setTimeout(() => void flushAgain.current(), 0);
       const kept: string = saved;
       // Read ahead before this save, it is not what the note says now.
       ahead.current.delete(next.guid);
@@ -1080,10 +1109,14 @@ export function NotesView() {
     return run;
   }, []);
 
+  useLayoutEffect(() => {
+    flushAgain.current = flush;
+  }, [flush]);
+
   // An edit that could not be sent goes again when a sync has just succeeded — Apple is
   // reachable — rather than waiting for more typing.
   useEffect(() => {
-    if (pending.current) void flush();
+    if (pending.current || refused.current.size) void flush();
   }, [revision, flush]);
 
   const type = useCallback(
@@ -1162,7 +1195,7 @@ export function NotesView() {
     []
   );
   // Words typed and not yet saved: a restart to install an update waits for them (lib/updates).
-  const unsaved = dirty || Boolean(composing?.body.trim());
+  const unsaved = dirty || heldBack > 0 || Boolean(composing?.body.trim());
   useEffect(() => {
     holdTyping("notes", unsaved);
     return () => holdTyping("notes", false);
@@ -1442,7 +1475,8 @@ export function NotesView() {
     const toTrash = note.folderGuid !== TRASH_FOLDER;
     // Offered as it goes, as the row leaves the list; taken back if Apple refused the delete.
     if (toTrash && !FLOAT) undo.offer(note, t("notes.movedNamed", { name: wordsOnly(note.title) || t("notes.newNote") }));
-    const done = await write(() => api.noteDelete(gone), (rows) => rows.filter((n) => n.guid !== gone));
+    // Where the note was shown, so a second press never becomes Delete Now.
+    const done = await write(() => api.noteDelete(gone, note.folderGuid ?? null), (rows) => rows.filter((n) => n.guid !== gone));
     if (!done) undo.forget(note);
     // A note's own window goes with its note.
     if (FLOAT && done) closeThisWindow();
@@ -1897,7 +1931,7 @@ export function NotesView() {
     if (at < 0) return undefined;
     const near = [order[at + 1], order[at - 1]].filter(
       (n): n is Note =>
-        Boolean(n && !n.locked && n.editable && !ahead.current.has(n.guid) && pending.current?.guid !== n.guid),
+        Boolean(n && !n.locked && n.editable && !ahead.current.has(n.guid) && pending.current?.guid !== n.guid && !refused.current.has(n.guid)),
     );
     if (!near.length) return undefined;
     const when = aheadAt.current;
@@ -2005,8 +2039,11 @@ export function NotesView() {
         }}
         onPointerMove={(event) => {
           if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-          const pane = foldersRef.current?.getBoundingClientRect();
-          if (pane) setListWidth(clampList(event.clientX - pane.right));
+          const folders = foldersRef.current;
+          if (!folders) return;
+          // The list starts past the folders' card and the gutter its margin keeps beside it.
+          const start = folders.getBoundingClientRect().right + (parseFloat(getComputedStyle(folders).marginRight) || 0);
+          setListWidth(clampList(event.clientX - start));
         }}
         onLostPointerCapture={() => {
           if (listWidth !== null) keepListWidth(listWidth);
@@ -2023,7 +2060,7 @@ export function NotesView() {
       <aside className={`notes-folders${folderTree ? " is-tree" : ""}`} aria-label={t("notes.foldersAria")} ref={foldersRef}>
         <div className="notes-folders-scroll">
         <button className="source-row notes-folder" aria-current={folder === ALL} onClick={() => setFolder(ALL)}>
-          <FolderOpen className="notes-folder-glyph" size={16} strokeWidth={2} aria-hidden="true" />
+          <FolderOpen {...icon("md")} className="notes-folder-glyph" aria-hidden="true" />
           <span className="source-name notes-folder-name">{t("notes.allICloud")}</span>
           <span className="count notes-folder-count">{counts.all || ""}</span>
         </button>
@@ -2034,8 +2071,9 @@ export function NotesView() {
             const sharedAs = f.sharedBy == null ? null : f.sharedBy ? t("notes.sharedBy", { name: f.sharedBy }) : t("notes.sharedWithYou");
             if (renamingFolder === f.guid) {
               return (
+                <Fragment key={f.guid}>
+                <ReturnFocus to={() => document.querySelector<HTMLElement>(`.notes-folder[data-folder="${CSS.escape(f.guid)}"]`)} />
                 <input
-                  key={f.guid}
                   className="field notes-folder-rename"
                   defaultValue={f.title}
                   aria-label={t("notes.renameNamed", { name: f.title })}
@@ -2049,6 +2087,7 @@ export function NotesView() {
                   }}
                   style={{ "--depth": depth } as React.CSSProperties}
                 />
+                </Fragment>
               );
             }
             const openMenu = (x: number, y: number, alignRight: boolean) =>
@@ -2073,11 +2112,12 @@ export function NotesView() {
                     aria-expanded={!closedFolders.has(f.guid)}
                     onClick={(e) => toggleFolder(f.guid, undefined, e.altKey)}
                   >
-                    <ChevronRight size={12} strokeWidth={2.4} aria-hidden="true" />
+                    <ChevronRight {...icon("sm")} aria-hidden="true" />
                   </button>
                 )}
                 <button
                   className="source-row notes-folder"
+                  data-folder={f.guid}
                   aria-current={folder === f.guid}
                   aria-expanded={parent ? !closedFolders.has(f.guid) : undefined}
                   onClick={() => setFolder(f.guid)}
@@ -2090,9 +2130,9 @@ export function NotesView() {
                   }}
                 >
                   {sharedAs ? (
-                    <Users className="notes-folder-glyph" size={16} strokeWidth={2} aria-label={sharedAs} />
+                    <Users {...icon("md")} className="notes-folder-glyph" aria-label={sharedAs} />
                   ) : (
-                    <Folder className="notes-folder-glyph" size={16} strokeWidth={2} aria-hidden="true" />
+                    <Folder {...icon("md")} className="notes-folder-glyph" aria-hidden="true" />
                   )}
                   <span className="source-name notes-folder-name" title={sharedAs ? `${f.title} (${sharedAs})` : f.title}>{f.title}</span>
                   <span className="count notes-folder-count">{counts.per.get(f.guid) || ""}</span>
@@ -2119,14 +2159,14 @@ export function NotesView() {
             aria-current={folder === TRASH_FOLDER}
             onClick={() => setFolder(TRASH_FOLDER)}
           >
-            <Trash2 className="notes-folder-glyph" size={16} strokeWidth={2} aria-hidden="true" />
+            <Trash2 {...icon("md")} className="notes-folder-glyph" aria-hidden="true" />
             <span className="source-name notes-folder-name">{t("notes.recentlyDeleted")}</span>
             <span className="count notes-folder-count">{counts.per.get(TRASH_FOLDER) || ""}</span>
           </button>
         )}
         </div>
         <button className="side-add" onClick={() => void newFolder(null)}>
-          <FolderPlus size={15} strokeWidth={2} aria-hidden="true" />
+          <FolderPlus {...icon("md")} aria-hidden="true" />
           {t("notes.newFolder")}
         </button>
         {folderMenu && (
@@ -2146,7 +2186,7 @@ export function NotesView() {
 
       <section className="notes-list" aria-label={t("sidebar.notes")}>
         <header className="pane-head notes-list-head">
-          <PaneTitle count={notes.length === 1 ? t("notes.countOne") : t("notes.countMany", { count: notes.length })}>{heading}</PaneTitle>
+          <PaneTitle count={!loaded ? "\u00a0" : notes.length === 1 ? t("notes.countOne") : t("notes.countMany", { count: notes.length })}>{heading}</PaneTitle>
           <button
             className="icon-button"
             aria-label={t("notes.viewOptions")}
@@ -2158,7 +2198,7 @@ export function NotesView() {
               setViewMenu({ x: r.right, y: r.bottom + 4, alignRight: true });
             }}
           >
-            <ArrowDownUp size={17} strokeWidth={2} aria-hidden="true" />
+            <ArrowDownUp {...icon("md")} aria-hidden="true" />
           </button>
           {viewMenu && (
             <RowMenu
@@ -2181,7 +2221,7 @@ export function NotesView() {
             onClick={() => void create()}
             disabled={busy || folder === TRASH_FOLDER || sharedFolder}
           >
-            <SquarePen size={18} strokeWidth={2} aria-hidden="true" />
+            <SquarePen {...icon("lg")} aria-hidden="true" />
           </button>
         </header>
         <SearchField
@@ -2272,15 +2312,15 @@ export function NotesView() {
 
         {loaded && notes.length === 0 && !error && !(arriving && !searching) && (
           searching ? (
-            <EmptyState className="notes-empty">
+            <EmptyState className="notes-empty" title={t("empty.noResults")}>
               {scoped ? t("notes.nothingMatchesInFolder", { query: query.trim() }) : t("notes.nothingMatches", { query: query.trim() })}
             </EmptyState>
           ) : folder === TRASH_FOLDER ? (
-            <EmptyState className="notes-empty" icon={<Trash2 size={28} strokeWidth={1.5} />}>
+            <EmptyState className="notes-empty" icon={<Trash2 {...icon("xl")} />} title={t("empty.noNotes")}>
               {t("notes.trashEmpty")}
             </EmptyState>
           ) : (
-            <EmptyState className="notes-empty" icon={<SquarePen size={28} strokeWidth={1.5} />}>
+            <EmptyState className="notes-empty" icon={<SquarePen {...icon("xl")} />} title={t("empty.noNotes")}>
               {t("notes.emptyHint")}
             </EmptyState>
           )
@@ -2301,7 +2341,7 @@ export function NotesView() {
                 setDetail(false);
               }}
             >
-              <ChevronLeft size={18} strokeWidth={2.25} aria-hidden="true" />
+              <ChevronLeft {...icon("lg")} aria-hidden="true" />
               <span>{heading}</span>
             </button>
             <p
@@ -2328,7 +2368,7 @@ export function NotesView() {
                     title={t("notes.openInWindow")}
                     onClick={() => openInWindow(open.guid)}
                   >
-                    <AppWindow size={17} strokeWidth={2} aria-hidden="true" />
+                    <AppWindow {...icon("md")} aria-hidden="true" />
                   </button>
                 )}
                 {!inTrash && open.editable && (
@@ -2358,7 +2398,7 @@ export function NotesView() {
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => void pickAttachment()}
                       >
-                        <Paperclip size={17} strokeWidth={2} aria-hidden="true" />
+                        <Paperclip {...icon("md")} aria-hidden="true" />
                       </button>
                     )}
                     <button
@@ -2370,7 +2410,7 @@ export function NotesView() {
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => editorRef.current?.toggleChecklist()}
                     >
-                      <ListChecks size={18} strokeWidth={2} aria-hidden="true" />
+                      <ListChecks {...icon("lg")} aria-hidden="true" />
                     </button>
                     {formatAt && (
                       <FormatPanel
@@ -2404,7 +2444,7 @@ export function NotesView() {
                     onClick={() => void exportNote()}
                     disabled={body === null}
                   >
-                    <Share size={17} strokeWidth={2} aria-hidden="true" />
+                    <Share {...icon("md")} aria-hidden="true" />
                   </button>
                 )}
                 {!inTrash && !shared && (
@@ -2417,9 +2457,9 @@ export function NotesView() {
                     disabled={busy}
                   >
                     {open.pinned ? (
-                      <PinOff size={17} strokeWidth={2} aria-hidden="true" />
+                      <PinOff {...icon("md")} aria-hidden="true" />
                     ) : (
-                      <Pin size={17} strokeWidth={2} aria-hidden="true" />
+                      <Pin {...icon("md")} aria-hidden="true" />
                     )}
                   </button>
                 )}
@@ -2439,7 +2479,7 @@ export function NotesView() {
                     title={t("common.delete")}
                     onClick={() => void remove()}
                   >
-                    <Trash2 size={17} strokeWidth={2} aria-hidden="true" />
+                    <Trash2 {...icon("md")} aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -2447,7 +2487,7 @@ export function NotesView() {
             {!composing && open?.locked && opened && (
               <div className="toolbar-group note-bar-actions">
                 <button className="tool has-label note-lock-now" onClick={lockNow} title={t("notes.lockNowHint")}>
-                  <LockKeyholeOpen size={16} strokeWidth={2} aria-hidden="true" />
+                  <LockKeyholeOpen {...icon("md")} aria-hidden="true" />
                   {t("notes.lockNow")}
                 </button>
               </div>
@@ -2488,6 +2528,8 @@ export function NotesView() {
               onPastePictures={pastePictures}
               found={composing ? undefined : foundWords}
               noteGuid={composing ? null : open?.guid}
+              section={!composing && section?.note === open?.guid ? section : null}
+              onSectionShown={() => setSection(null)}
             />
           </div>
           {attaching && (
@@ -2501,7 +2543,7 @@ export function NotesView() {
                       <img className="note-adding-thumb" src={f.src} alt="" draggable={false} />
                     ) : (
                       <span className="note-adding-thumb is-file" aria-hidden="true">
-                        <Paperclip size={18} strokeWidth={2} />
+                        <Paperclip {...icon("lg")} />
                       </span>
                     )}
                     <span className="note-adding-name">{f.name}</span>
@@ -2568,7 +2610,7 @@ export function NotesView() {
             )}
           </div>
         ) : (
-          loaded && <EmptyState className="note-pick">{t("notes.selectNote")}</EmptyState>
+          loaded && <EmptyState className="note-pick" title={t("empty.noNoteSelected")} />
         )}
       </article>
       {confirmSheet}

@@ -1,6 +1,7 @@
 //! Backup's record: every file copied into the backup folder, where, and how large (migration
 //! 53, `backup_files`). One row per file: a photo's original (`part` "original"), its Live Photo
-//! video ("live"); later phases add rows (an edited version, iCloud Drive's files), never tables.
+//! video ("live"), its edited version ("edited"); later phases add rows (iCloud Drive's files),
+//! never tables.
 //!
 //! The folder itself is the truth: src-tauri/src/backup.rs checks each row against the file it
 //! names and lets go of any whose file is missing or another size, so the next pass copies that
@@ -19,6 +20,11 @@ pub const PHOTOS: &str = "photos";
 /// The parts of a photo that are copied.
 pub const ORIGINAL: &str = "original";
 pub const LIVE: &str = "live";
+/// The other original of a photo a camera saved as two files: its RAW beside the JPEG.
+pub const SECOND: &str = "second";
+/// The edited version of a still, beside its original. Not counted in progress's bytes: the
+/// total is the originals' and their videos', and Apple gives no edit's size until it is read.
+pub const EDITED: &str = "edited";
 /// An album's folder in the backup (`Albums/<album>/<file>`): a hard link to the photo's own
 /// file under `Photos/`, so no photo is stored twice. Its item is `<album id>/<photo id>`.
 pub const ALBUMS: &str = "albums";
@@ -110,6 +116,28 @@ impl Library {
             }
         }
         Ok(out)
+    }
+
+    /// Up to `limit` stills backed up as one file, by id after `after`: each may have a second
+    /// original (a camera's RAW beside its JPEG) that backups didn't copy at first.
+    pub fn backup_single_originals(
+        &self,
+        hidden: bool,
+        after: &str,
+        limit: usize,
+    ) -> Result<Vec<Photo>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM photos
+             WHERE {} AND kind = 'image' AND id > ?1
+               AND EXISTS (SELECT 1 FROM backup_files b WHERE b.source = '{PHOTOS}'
+                             AND b.item = photos.id AND b.part = '{ORIGINAL}')
+               AND NOT EXISTS (SELECT 1 FROM backup_files b WHERE b.source = '{PHOTOS}'
+                                 AND b.item = photos.id AND b.part = '{SECOND}')
+             ORDER BY id LIMIT ?2",
+            wanted(hidden)
+        ))?;
+        let rows = stmt.query_map(params![after, limit as i64], row_to_photo)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The photos this phone sent to iCloud Photos itself (its own backup) counted as kept on it:
@@ -343,7 +371,7 @@ impl Library {
             &format!(
                 "SELECT COALESCE(SUM(b.size), 0) FROM backup_files b
                  JOIN photos ON photos.id = b.item
-                 WHERE b.source = ?1 AND {}",
+                 WHERE b.source = ?1 AND b.part != '{EDITED}' AND {}",
                 wanted(hidden)
             ),
             [source],

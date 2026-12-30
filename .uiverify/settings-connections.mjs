@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { engine, engineName } from "./engine.mjs";
-import { SERVICES, installStub, openPane, openSettings } from "./stub.mjs";
+import { choices, installStub, openPane, openSettings, SERVICES } from "./stub.mjs";
 import { seedConnections } from "./connections-fixture.mjs";
 
 // Settings › Connections (components/Connections.tsx): the apps on this computer that use iCloud
@@ -37,6 +37,14 @@ async function open(seed, { locale, search = "", before } = {}) {
   return { ctx, page };
 }
 const pane = (page) => page.locator("#pane-connections");
+// A page's head is its back link and its title, and nothing under them: the lines that only
+// explained a page (how long Activity is kept) are gone (#749).
+const headAlone = async (p, title) => {
+  const head = p.locator(".connect-head");
+  await head.getByRole("heading", { name: title, exact: true }).waitFor();
+  const back = await head.locator(".connect-back").innerText();
+  return (await head.innerText()).replace(back, "").trim() === title && !(await p.innerText()).includes("30 days");
+};
 const calls = (page, cmd) => page.evaluate((c) => (window.__connCalls ?? []).filter(([x]) => x === c).map(([, a]) => a), cmd);
 const waitCall = (page, cmd) => page.waitForFunction((c) => (window.__connCalls ?? []).some(([x]) => x === c), cmd, { timeout: 5000 });
 // After a moment: a sheet fades in (lib/fade, 140 ms), and the shot is of it whole.
@@ -56,10 +64,13 @@ const choose = async (page, label, option) => {
   ok(await pane(page).getByText("No apps connected").isVisible(), "empty: the list the apps will be in, saying none are yet");
   ok(await pane(page).getByRole("button", { name: "Add App…" }).isVisible(), "empty: Add App is the one thing to do");
   ok((await pane(page).getByText("Recent Activity").count()) === 0, "empty: no activity to show yet");
-  ok(await pane(page).getByText("AI apps that can use your notes, reminders, calendar and contacts, each with only the access you give it.").isVisible(), "the pane says what it lists, naming no maker");
+  // The pane is its title and its list, as System Settings has it: no line under the title
+  // explaining what Connections are, and so no maker named in one.
+  ok((await pane(page).locator(".connect-head").innerText()).trim() === "Connections" && !/AI apps|Claude|OpenAI|Anthropic/.test(await pane(page).innerText()),
+    "the pane is its title alone, no line explaining it, naming no maker");
   await shot(page, "empty");
   await openPane(page, "Privacy");
-  ok(await page.locator("#pane-privacy").getByText("None. No app can use your iCloud through Skykeep until you add one in Connections.").isVisible(),
+  ok((await page.locator("#pane-privacy .settings-row", { hasText: "Apps on This Computer" }).innerText()).includes("None"),
     "Privacy: no app connected, said plainly");
   await ctx.close();
 }
@@ -75,7 +86,7 @@ const choose = async (page, label, option) => {
   await shot(page, "read-failed");
   await openPane(page, "Privacy");
   const row = page.locator("#pane-privacy .settings-row", { hasText: "Apps on This Computer" });
-  ok(!(await row.innerText()).includes("None."), "Privacy doesn't say none of a list it couldn't read");
+  ok(!(await row.innerText()).includes("None"), "Privacy doesn't say none of a list it couldn't read");
   await page.evaluate(() => { window.__connListFails = null; });
   await openPane(page, "Connections");
   await pane(page).getByRole("button", { name: "Try Again" }).click();
@@ -103,7 +114,7 @@ const choose = async (page, label, option) => {
   ok(await pane(page).getByRole("heading", { name: "Recent Activity" }).isVisible(), "recent activity beside the apps");
   const recent = pane(page).locator(".connect-line");
   ok((await recent.count()) === 5 && (await recent.first().innerText()).includes("Claude added 2 reminders to Groceries"), "the five newest lines, newest first");
-  ok(await pane(page).getByText("Skykeep opens in the background when a connected app needs it.").isVisible(), "how connections reach Skykeep, at the foot");
+  ok(await pane(page).getByText("Skykeep opens in the background when a connected AI app needs it.").isVisible(), "how connections reach Skykeep, at the foot");
   await shot(page, "list");
 
   // In use now: the row says what it is using, and so does the sidebar's foot.
@@ -117,7 +128,7 @@ const choose = async (page, label, option) => {
   await shot(page, "in-use");
   await page.locator(".prefs-foot .in-use").click();
   await pane(page).getByRole("heading", { name: "Activity", exact: true }).waitFor();
-  ok(await pane(page).getByText("Kept for 30 days, on this computer only.").isVisible(), "the line opens Connections' Activity");
+  ok(await headAlone(pane(page), "Activity"), "the line opens Connections' Activity, its title with no line under it");
   await pane(page).locator(".connect-back").click();
 
   // Resume, on the row.
@@ -130,8 +141,11 @@ const choose = async (page, label, option) => {
   // Privacy names every app connected, and opens Connections.
   await openPane(page, "Privacy");
   const reach = page.locator("#pane-privacy");
-  ok((await reach.innerText()).includes("Apps on This Computer") && (await reach.innerText()).includes("Claude, Cursor, and LM Studio, each with only the access you give it in Connections, over a private channel on this computer."),
-    "Privacy: the apps connected, and what they can reach");
+  const apps = reach.locator(".settings-fact", { hasText: "Apps on This Computer" });
+  ok((await apps.innerText()).includes("Claude, Cursor, and LM Studio"), "Privacy: the apps connected");
+  await apps.locator(".settings-label").click();
+  ok((await apps.innerText()).includes("Each with only the access you give it in Connections, over a private channel on this computer."),
+    "and, opened, what they can reach");
   await shot(page, "privacy");
   await reach.locator(".settings-row", { hasText: "Apps on This Computer" }).getByRole("button", { name: "Open" }).click();
   ok(await page.locator("#pane-connections").isVisible(), "Privacy's Open goes to Connections");
@@ -158,9 +172,18 @@ const choose = async (page, label, option) => {
   const level = (await calls(page, "connections_set_level"))[0];
   ok(level?.id === "c1" && level.service === "notes" && level.level === "read", "a level chosen is asked of the backend");
   ok((await notesRow.innerText()).includes("Can see your notes. Can't add, change or delete."), "and the line under it says what it means now");
-  await choose(page, "Contacts access", "Full Access");
+  await pane(page).getByRole("button", { name: "Contacts access" }).click();
+  await page.getByRole("option").first().waitFor();
+  const offered = (await page.locator('[role="option"] .picker-label').allInnerTexts()).join();
+  ok(offered === "Off,Read Only", `Contacts can only be read, so nothing more is offered (${offered})`);
+  await page.keyboard.press("Escape");
+  await choose(page, "Contacts access", "Read Only");
   await page.waitForFunction(() => (window.__connCalls ?? []).filter(([c]) => c === "connections_set_level").length === 2);
-  ok((await value(pane(page).getByRole("button", { name: "Contacts access" }))) === "Full Access", "read back as the backend holds it");
+  ok((await value(pane(page).getByRole("button", { name: "Contacts access" }))) === "Read Only", "read back as the backend holds it");
+  await pane(page).getByRole("button", { name: "Photos access" }).click();
+  ok((await choices(page)).map((c) => c.replace("✓", "").trim()).join() === "Off,Read Only", "Photos can be read and nothing more");
+  await page.getByRole("option", { name: "Read Only", exact: true }).click();
+  ok((await pane(page).innerText()).includes("Can find your photos by date, name or album. Never sees the pictures."), "and what that lets the app do, said under it");
   await shot(page, "detail");
 
   // Refused by the backend: back as it was, with the reason.
@@ -334,7 +357,7 @@ const choose = async (page, label, option) => {
   await page.getByRole("tab", { name: "Verbindungen", exact: true }).click();
   const p = page.locator("#pane-connections");
   await p.locator(".connect-row").first().waitFor();
-  ok(await p.getByText("KI-Apps, die deine Notizen, Erinnerungen, Kalender und Kontakte nutzen können, jede nur mit dem Zugriff, den du ihr gibst.").isVisible(), "German: the pane's line");
+  ok((await p.locator(".connect-head").innerText()).trim() === "Verbindungen" && !(await p.innerText()).includes("KI-Apps"), "German: the pane's title, with no line under it");
   ok((await p.locator(".connect-row", { hasText: "Cursor" }).innerText()).includes("Pausiert nach 3 Monaten ohne Nutzung"), "German: a paused row");
   // Activity said from its parts (quince-connect words.rs): every line German, titles in German quotes.
   const recent = await p.locator(".connect-line-text").allInnerTexts();
@@ -394,6 +417,14 @@ async function open(seed = { apps: "three", removedTrying: true }, before, toAct
   return { ctx, page };
 }
 const pane = (page) => page.locator("#pane-connections");
+// A page's head is its back link and its title, and nothing under them: the lines that only
+// explained a page (how long Activity is kept) are gone (#749).
+const headAlone = async (p, title) => {
+  const head = p.locator(".connect-head");
+  await head.getByRole("heading", { name: title, exact: true }).waitFor();
+  const back = await head.locator(".connect-back").innerText();
+  return (await head.innerText()).replace(back, "").trim() === title && !(await p.innerText()).includes("30 days");
+};
 const line = (page, text) => pane(page).locator(".connect-line", { hasText: text });
 const chip = (l) => l.locator(".connect-chip").innerText();
 
@@ -401,7 +432,7 @@ const chip = (l) => l.locator(".connect-chip").innerText();
 {
   const { ctx, page } = await open();
   await line(page, "Buy milk").waitFor();
-  ok(await pane(page).getByText("Kept for 30 days, on this computer only.").isVisible(), "kept 30 days, on this computer only — said");
+  ok(await headAlone(pane(page), "Activity"), "Activity is its title alone: no line under it explaining how long it is kept");
   const days = await pane(page).locator(".connect-day-head").allInnerTexts();
   ok(days[0] === "Today" && days[1] === "Yesterday" && days.length === 3, "grouped by day: Today, Yesterday, then the date");
   ok((await line(page, "Buy milk").locator(".connect-line-text").innerText()) === "Claude added “Buy milk” to Groceries", "one plain sentence, named for the app");
@@ -451,7 +482,7 @@ const chip = (l) => l.locator(".connect-chip").innerText();
 
   // Filters: one app (a removed one too, marked), one service.
   await pane(page).getByRole("button", { name: "App", exact: true }).click();
-  ok((await page.getByRole("option").allInnerTexts()).map((o) => o.replace("✓", "").trim()).join() === "All Apps,Claude,Cursor,LM Studio,Old Claude (removed)",
+  ok((await choices(page)).map((o) => o.replace("✓", "").trim()).join() === "All Apps,Claude,Cursor,LM Studio,Old Claude (removed)",
     "every app can be chosen, a removed one marked as removed");
   await page.getByRole("option", { name: "Cursor" }).click();
   await page.waitForFunction(() => document.querySelectorAll(".connect-line").length === 1);

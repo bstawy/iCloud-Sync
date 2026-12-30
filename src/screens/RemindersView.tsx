@@ -1,9 +1,11 @@
 import { dayOf, pad2, useClock } from "../lib/when";
+import { monthsBefore } from "../lib/monthsBefore";
 import { Fragment, memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n, wordsNow, type Key, type Words } from "../lib/i18n";
 import { AppFoot } from "../components/AppFoot";
 import { refusedLink, outsideHref } from "../lib/links";
 import { composing } from "../lib/keys";
+import { useLeaveSave } from "../lib/leaveSave";
 import { fadeIn, fadeOut } from "../lib/fade";
 import { overlayOpen } from "../lib/screen";
 import { useModalFocus } from "../lib/focus";
@@ -17,8 +19,10 @@ import { EmptyState } from "../components/EmptyState";
 import { SearchField } from "../components/SearchField";
 import { PaneTitle } from "../components/PaneTitle";
 import { Portal } from "../components/Portal";
+import { DateField } from "../components/DateField";
 import { TimeField } from "../components/TimeField";
 import { AlarmClock, ChevronDown, ChevronLeft, ChevronRight, Link2, ListFilter, MapPin, MessageCircle, X } from "lucide-react";
+import { icon } from "../components/icon";
 import {
   api,
   MOST_AT_ONCE,
@@ -59,6 +63,7 @@ import { carryLabel } from "../lib/dragPicture";
 import { keepPlace, keptPlace } from "../lib/place";
 import { useWindowed } from "../lib/windowed";
 import { LIST_COLOURS, SmartListSheet } from "./reminders/SmartListSheet";
+import { accentShades, hexRgb } from "../lib/palette";
 
 /** The built-in views, in iCloud's order, each with its glyph and Skykeep's colour for it (the
  *  same as the Android app's). Each carries white glyphs at 3.5:1 or better. */
@@ -557,6 +562,9 @@ export function RemindersView() {
   );
 
   const inList = selection.type === "list";
+  /** Half-typed reminders, each with the view it was typed in (useDraft). */
+  const [drafts] = useState(() => new Map<string, string>());
+  const draftPlace = JSON.stringify(selection);
   const listGuid = inList ? selection.guid : null;
   /** The last reminder deleted here, with the rows that went with it, for Undo (Ctrl+Z). */
   const [undoable, setUndoable] = useState<{ reminder: Reminder; rows: Reminder[]; at: number } | null>(null);
@@ -723,8 +731,8 @@ export function RemindersView() {
     let cancelled = false;
     readLists().catch((e) => {
       if (!cancelled) {
+        // Not `loaded`: what could not be read is not said to be empty.
         setError(messageOf(e));
-        setLoaded(true);
       }
     });
     return () => {
@@ -1102,8 +1110,10 @@ export function RemindersView() {
     // Only a real change is sent: leaving the field as it was sent the notes as shown, which
     // could be older than an edit made on the phone that had not arrived yet — and replace it.
     if ((notes.trim() || null) === (r.notes?.trim() || null)) return;
-    return write(r, () =>
-      api.reminderEdit(r.guid, r.listGuid, { notes: notes.trim() || null }),
+    return write(
+      r,
+      () => api.reminderEdit(r.guid, r.listGuid, { notes: notes.trim() || null }),
+      patch(r.guid, { notes: notes.trim() || null }),
     );
   };
   /** A repeat, or none, and when it ends — shown at once, then sent. Changing how often keeps
@@ -1325,12 +1335,7 @@ export function RemindersView() {
    * Recently Deleted as its own delete does. Refused, the list is read back as it stands.
    */
   const clearCompleted = async (list: string, months: number | null) => {
-    let before: number | null = null;
-    if (months !== null) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - months);
-      before = Math.floor(d.getTime() / 1000);
-    }
+    const before = months === null ? null : Math.floor(monthsBefore(new Date(), months).getTime() / 1000);
     // False when nothing was asked of the library (none to clear, or not confirmed).
     const asked = await (async () => {
       const count = await api.remindersCompletedCount(list, before);
@@ -1467,7 +1472,10 @@ export function RemindersView() {
             const moving = (x: Reminder) => x.guid === r.guid || x.parentGuid === r.guid;
             return selection.type === "list"
               ? rows.filter((x) => !moving(x))
-              : rows.map((x) => (moving(x) ? { ...x, listGuid } : x));
+              : // Moved on its own, a subtask leaves its parent behind in the old list.
+                rows.map((x) =>
+                  x.guid === r.guid ? { ...x, listGuid, parentGuid: null } : moving(x) ? { ...x, listGuid } : x,
+                );
           },
         );
 
@@ -1729,15 +1737,13 @@ export function RemindersView() {
   // A press anywhere outside the reminder whose details are open closes them, as a click away
   // closes the info popover on the Mac (Escape is in the keys above). A press that dismisses a
   // menu, a picker's list or a sheet is used up by that, and leaves the details open. They close
-  // as the press ends, not as it begins: drawn in the list, not over it, they take their height
-  // with them, and gone at the press's start they moved what was under the pointer (Add Section,
-  // the next reminder) before the press ended, and it never landed.
+  // as the press ends, not as it begins, so the press lands where it was aimed first.
   useEffect(() => {
     if (!openGuid) return undefined;
     let away = false;
     const down = (e: MouseEvent) => {
       const at = e.target as Element | null;
-      away = !!at && !overlayOpen() && !at.closest?.(`.rx-row[data-guid="${CSS.escape(openGuid)}"]`);
+      away = !!at && !overlayOpen() && !at.closest?.(`.rx-row[data-guid="${CSS.escape(openGuid)}"], .rx-pop`);
     };
     const up = () => {
       if (!away) return;
@@ -2158,6 +2164,14 @@ export function RemindersView() {
         : selection.type === "tag"
           ? "var(--sk-blue)"
           : (smartOpen?.colour ?? "var(--sk-blue)");
+  /**
+   * The view's title in its own colour, as Reminders titles every list: the list's colour at
+   * the nearest shade that reads as text (4.5:1) on the window, for each appearance, the
+   * stylesheet taking the one drawn (reminders.css). A colour named by the theme keeps the tint.
+   */
+  const titleShades = /^#[0-9a-f]{6}$/i.test(accent)
+    ? { "--list-strong-light": accentShades(hexRgb(accent), "light").strong, "--list-strong-dark": accentShades(hexRgb(accent), "dark").strong }
+    : {};
 
   /**
    * The sidebar in Apple's order: a list or group at the top level wherever it was walked,
@@ -2290,7 +2304,7 @@ export function RemindersView() {
       <span className="rx-tile-glyph">
         {typeof glyph === "string" ? <Glyph name={glyph} /> : <ListEmblem emblem={glyph.emblem} />}
       </span>
-      <span className="rx-tile-count">{count}</span>
+      <span className="rx-tile-count">{loaded ? count : "\u00a0"}</span>
       <span className="rx-tile-name">{title}</span>
     </button>
   );
@@ -2312,6 +2326,9 @@ export function RemindersView() {
   const onRevive = (r: Reminder) => toggleNow.current(r);
   const addRow = targetListGuid && !searching && canAdd && (
     <AddReminder
+      key={draftPlace}
+      drafts={drafts}
+      place={draftPlace}
       onAdd={onAdd}
       label={inList ? t("reminders.addTo", { name: heading }) : targetList ? t("reminders.addTo", { name: targetList.title }) : t("reminders.addToAList")}
       // From a built-in view, where it lands is a real choice, so it is shown.
@@ -2472,7 +2489,7 @@ export function RemindersView() {
       }
       const active = document.activeElement;
       setOpenGuid(null);
-      if (!active || active === document.body || row?.contains(active)) row?.focus();
+      if (!active || active === document.body || row?.contains(active) || active.closest(".rx-pop")) row?.focus();
       return;
     }
     if (typing || command || e.altKey) return;
@@ -2495,7 +2512,7 @@ export function RemindersView() {
   return (
     <div
       className={`rx${detail && !searching ? " is-detail" : ""}${searching ? " is-searching" : ""}`}
-      style={{ "--accent": accent } as React.CSSProperties}
+      style={{ "--accent": accent, ...titleShades } as unknown as React.CSSProperties}
     >
       <aside className="rx-side" aria-label={t("ui.reminderLists")}>
         <SearchField
@@ -2583,7 +2600,7 @@ export function RemindersView() {
                   }}
                 >
                   <span className="rx-badge" style={{ background: smartColour(smart) }}>
-                    {smart.emblem ? <ListEmblem emblem={smart.emblem} /> : <ListFilter aria-hidden="true" strokeWidth={2.25} />}
+                    {smart.emblem ? <ListEmblem emblem={smart.emblem} /> : <ListFilter aria-hidden="true" {...icon("md")} />}
                   </span>
                   <span className="source-name rx-list-name">{title}</span>
                   <span className="count">{customCounts.get(smart.guid) ?? 0}</span>
@@ -2653,6 +2670,12 @@ export function RemindersView() {
               aria-label={t("reminders.newListName")}
               autoFocus
               onBlur={() => !newList.trim() && setAddingList(false)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                setNewList("");
+                setAddingList(false);
+              }}
             />
           </form>
         ) : (
@@ -2668,7 +2691,7 @@ export function RemindersView() {
               title={t("reminders.smartRules.newSmartList")}
               onClick={() => setSmartEdit({ list: null })}
             >
-              <ListFilter size={15} strokeWidth={2} aria-hidden="true" />
+              <ListFilter {...icon("md")} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -2677,15 +2700,18 @@ export function RemindersView() {
 
       <section className="rx-main" ref={mainRef}>
         <button className="compact-back" onClick={() => setDetail(false)}>
-          <ChevronLeft size={18} strokeWidth={2.25} aria-hidden="true" />
+          <ChevronLeft {...icon("lg")} aria-hidden="true" />
           <span>{t("reminders.lists")}</span>
         </button>
         <header className="pane-head rx-head">
           <PaneTitle
             count={
-              smartKind === "completed" && !searching
-                ? t("reminders.completedCount", { count: items.length - outstanding })
-                : t(`reminders.count${plural(outstanding)}`, { count: outstanding })
+              // Its line is kept until the first read answers, so nothing moves when it comes.
+              itemsIn === 0
+                ? "\u00a0"
+                : smartKind === "completed" && !searching
+                  ? t("reminders.completedCount", { count: items.length - outstanding })
+                  : t(`reminders.count${plural(outstanding)}`, { count: outstanding })
             }
           >
             {searching ? t("reminders.resultsFor", { query: query.trim() }) : heading}
@@ -2744,6 +2770,7 @@ export function RemindersView() {
         {lists.length === 0 && loaded && !arriving && (
           <EmptyState
             className="rem-nolists"
+            title={t("empty.noLists")}
             action={{ label: t("reminders.createList"), run: () => void makeFirstList(), disabled: syncing }}
           >
             {t("reminders.emptyLists")}
@@ -2865,6 +2892,8 @@ export function RemindersView() {
                     key={`rx-add-${section.key}`}
                     line={addLine}
                     name={section.heading ?? ""}
+                    drafts={drafts}
+                    place={`${draftPlace} ${section.key}`}
                     onAdd={(title) => addToSection(section.key, title)}
                     onTyping={(typing) => setTypingIn((was) => (typing ? section.key : was === section.key ? null : was))}
                   />,
@@ -2933,7 +2962,7 @@ export function RemindersView() {
                           }}
                           onDoubleClick={(event) => event.stopPropagation()}
                         >
-                          <ChevronDown size={16} aria-hidden="true" />
+                          <ChevronDown {...icon("md")} aria-hidden="true" />
                         </button>
                       )}
                     </h2>
@@ -2975,17 +3004,12 @@ export function RemindersView() {
           )
         )}
 
-        {loaded && items.length === 0 && !error && lists.length > 0 && (
-          <EmptyState className="rx-empty">
-            {searching
-              ? t("reminders.noneMatch")
-              : inList
-                ? showDone
-                  ? t("reminders.nothingInList")
-                  : t("reminders.allDoneHere")
-                : smartKind === "completed"
-                  ? t("reminders.noCompleted")
-                  : t("reminders.noReminders")}
+        {itemsIn > 0 && items.length === 0 && !error && lists.length > 0 && (
+          <EmptyState
+            className="rx-empty"
+            title={searching ? t("empty.noResults") : smartKind === "completed" && !inList ? t("reminders.noCompleted") : t("reminders.noReminders")}
+          >
+            {!searching && inList ? (showDone ? t("reminders.nothingInList") : t("reminders.allDoneHere")) : null}
           </EmptyState>
         )}
       </section>
@@ -3260,14 +3284,16 @@ type ReminderRowProps = {
  * its height counts where the list is scrolled. Return shows the reminder at once and empties the
  * field for the next; a refusal puts the words back if nothing new was typed meanwhile.
  */
-function SectionAdd({ line, name, onAdd, onTyping }: {
+function SectionAdd({ drafts, place, line, name, onAdd, onTyping }: {
+  drafts: Map<string, string>;
+  place: string;
   line: number;
   name: string;
   onAdd: (title: string) => Promise<boolean>;
   onTyping: (typing: boolean) => void;
 }) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft(drafts, place);
   return (
     <li className="rx-row rx-section-add" data-line={line}>
       <form
@@ -3301,9 +3327,27 @@ function SectionAdd({ line, name, onAdd, onTyping }: {
 }
 const plainWords = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim();
 
+/**
+ * What is typed in a New Reminder field, kept with its own list: half a reminder for Groceries is
+ * still there on coming back to Groceries, and never in the field of the list gone to. One turned
+ * down after its field went is put back the same way.
+ */
+function useDraft(drafts: Map<string, string>, place: string) {
+  const [draft, set] = useState(() => drafts.get(place) ?? "");
+  const setDraft = useCallback((next: string | ((was: string) => string)) => {
+    const now = typeof next === "string" ? next : next(drafts.get(place) ?? "");
+    if (now) drafts.set(place, now);
+    else drafts.delete(place);
+    set(now);
+  }, [drafts, place]);
+  return [draft, setDraft] as const;
+}
+
 const AddReminder = memo(function AddReminder({
-  onAdd, label, lists, target, onChooseList, onRevive,
+  drafts, place, onAdd, label, lists, target, onChooseList, onRevive,
 }: {
+  drafts: Map<string, string>;
+  place: string;
   onAdd: (typed: string, said: QuickReminder | null) => Promise<boolean>;
   /** A completed reminder of the list, chosen from the suggestions: open again, not a copy. */
   onRevive?: (r: Reminder) => void;
@@ -3317,7 +3361,7 @@ const AddReminder = memo(function AddReminder({
   const { t } = words;
   // What the typed date is read against: "Tomorrow" says tomorrow after midnight too.
   const clock = useClock();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft(drafts, place);
   /** The line is added exactly as typed, its dates and marks left in the title (the preview's
    *  Add as Typed). Cleared once the line changes or is added. */
   const [literal, setLiteral] = useState(false);
@@ -3624,6 +3668,7 @@ const ReminderRow = memo(function ReminderRow({
           )}
           <input
             className="rx-title"
+            dir="auto"
             ref={titleRef}
             defaultValue={reminder.title}
             aria-label={t("reminders.renameItem", { title: reminder.title })}
@@ -3679,7 +3724,7 @@ const ReminderRow = memo(function ReminderRow({
           />
         </div>
         {reminder.notes && !isOpen && (
-          <span className="rx-notes">{reminder.notes}</span>
+          <span className="rx-notes" dir="auto">{reminder.notes}</span>
         )}
         <Waiting shown={waiting} />
         {(due || repeat || justMoved || (showListName && home) || rowTags.length > 0 || rowMarks?.urgent) && (
@@ -3706,7 +3751,7 @@ const ReminderRow = memo(function ReminderRow({
                 )}
                 {rowMarks?.urgent && (
                   <span className="rx-urgent" role="img" aria-label={t("ui.urgent")} title={t("ui.urgent")}>
-                    <AlarmClock aria-hidden="true" size={13} strokeWidth={2} />
+                    <AlarmClock {...icon("sm")} aria-hidden="true" />
                   </span>
                 )}
                 {rowTags.map((name) => (
@@ -3729,21 +3774,21 @@ const ReminderRow = memo(function ReminderRow({
           <span className="rx-chips">
             {chips.location && (
               <span className="rx-chip">
-                <MapPin aria-hidden="true" size={12} strokeWidth={2.2} className="rx-chip-place" />
+                <MapPin {...icon("sm")} aria-hidden="true" className="rx-chip-place" />
                 {chips.location.proximity && <b>{chips.location.proximity === "arriving" ? t("reminders.arrivingColon") : t("reminders.leavingColon")}</b>}
                 {chips.location.title ?? "A place"}
               </span>
             )}
             {chips.messaging && (
               <span className="rx-chip">
-                <MessageCircle aria-hidden="true" size={12} strokeWidth={2.2} />
+                <MessageCircle {...icon("sm")} aria-hidden="true" />
                 <b>{t("reminders.messaging")}</b>
                 {chips.messaging}
               </span>
             )}
             {chips.url && outsideHref(chips.url) && (
               <a className="rx-chip rx-chip-link" href={outsideHref(chips.url)!} target="_blank" rel="noreferrer" tabIndex={-1} title={chips.url}>
-                <Link2 aria-hidden="true" size={12} strokeWidth={2.2} />
+                <Link2 {...icon("sm")} aria-hidden="true" />
                 {hostOf(chips.url)}
               </a>
             )}
@@ -3751,52 +3796,12 @@ const ReminderRow = memo(function ReminderRow({
         )}
 
         {isOpen && (
-          <div className="rx-detail" role="group" aria-label={t("reminders.infoFor", { title: reminder.title })}>
+          <ReminderInfo guid={reminder.guid} label={t("reminders.infoFor", { title: reminder.title })}>
             <div className="rx-detail-head">
               {/* The title, edited here too: Return or leaving the field saves it. */}
-              <textarea
-                className="field rx-detail-title"
-                rows={1}
-                defaultValue={reminder.title}
-                key={reminder.title}
-                placeholder={t("reminders.newReminder")}
-                aria-label={t("reminders.renameItem", { title: reminder.title })}
-                onInput={(e) => {
-                  const el = e.currentTarget;
-                  el.style.height = "auto";
-                  el.style.height = `${el.scrollHeight}px`;
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
-                    e.preventDefault();
-                    e.currentTarget.blur();
-                  } else if (e.key === "Escape") {
-                    // Put back as it was, as the row's own title field does.
-                    e.stopPropagation();
-                    e.currentTarget.value = reminder.title;
-                    e.currentTarget.blur();
-                  }
-                }}
-                onBlur={(e) => {
-                  const typed = e.currentTarget.value.replace(/\s*\n\s*/g, " ").trim();
-                  if (typed && typed !== reminder.title) void act.current.rename(reminder, typed);
-                }}
-              />
-              <button type="button" className="rx-detail-close" aria-label={t("common.close")} onClick={() => act.current.setOpenGuid(null)}>
-                ✕
-              </button>
+              <PopTitle reminder={reminder} onRename={(typed) => void act.current.rename(reminder, typed)} />
             </div>
-            <label className="rx-field rx-field-notes">
-              <span>{t("reminders.notes")}</span>
-              <textarea
-                className="field"
-                defaultValue={reminder.notes ?? ""}
-                key={`n${reminder.guid}`}
-                rows={2}
-                placeholder={t("reminders.addNote")}
-                onBlur={(e) => void act.current.setNotes(reminder, e.target.value)}
-              />
-            </label>
+            <PopNotes key={`n${reminder.guid}`} reminder={reminder} onSave={(notes) => void act.current.setNotes(reminder, notes)} />
             {isICloud(reminder.listGuid) && (
               <UrlField
                 reminder={reminder}
@@ -3936,13 +3941,12 @@ const ReminderRow = memo(function ReminderRow({
               <button
                 className="link danger"
                 aria-label={t("reminders.deleteItem", { title: reminder.title })}
-                
                 onClick={() => void act.current.askRemove(reminder)}
               >
                 {t("reminders.delete")}
               </button>
             </div>
-          </div>
+          </ReminderInfo>
         )}
       </div>
 
@@ -3957,11 +3961,11 @@ const ReminderRow = memo(function ReminderRow({
             onClick={() => act.current.foldSubtasks(reminder.guid)}
           >
             {kidsHidden && <span className="rx-kids-count">{kids}</span>}
-            <ChevronRight size={14} strokeWidth={2.25} aria-hidden="true" />
+            <ChevronRight {...icon("sm")} aria-hidden="true" />
           </button>
         )}
         <button
-          className="icon-button small rx-icon-button"
+          className="icon-button small rx-icon-button rx-info-button"
           aria-label={
             isOpen ? t("reminders.closeDetailsFor", { title: reminder.title }) : t("reminders.detailsFor", { title: reminder.title })
           }
@@ -3986,6 +3990,129 @@ const ReminderRow = memo(function ReminderRow({
   );
 });
 
+/** A field of several lines as tall as what is in it, as a Mac's grows: no grip, no scroll. */
+/** The open reminder's title in its Info popover: Return or leaving it renames; Escape puts it
+ *  back. Saved even when the popover closes while it is typed in (useLeaveSave). */
+function PopTitle({ reminder, onRename }: { reminder: Reminder; onRename: (typed: string) => void }) {
+  const { t } = useI18n();
+  const leave = useLeaveSave<HTMLTextAreaElement>((value) => {
+    const typed = value.replace(/\s*\n\s*/g, " ").trim();
+    if (typed && typed !== reminder.title) onRename(typed);
+  });
+  return (
+    <textarea
+      className="rx-detail-title"
+      dir="auto"
+      rows={1}
+      defaultValue={reminder.title}
+      key={reminder.title}
+      placeholder={t("reminders.newReminder")}
+      aria-label={t("reminders.renameItem", { title: reminder.title })}
+      onInput={(e) => grow(e.currentTarget)}
+      ref={(el) => {
+        leave.attach(el);
+        if (el) grow(el);
+      }}
+      onFocus={leave.onFocus}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.shiftKey && !composing(e)) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          // Put back as it was, as the row's own title field does.
+          e.stopPropagation();
+          e.currentTarget.value = reminder.title;
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={leave.onBlur}
+    />
+  );
+}
+
+/** The open reminder's notes in its Info popover, saved as they are left (useLeaveSave). */
+function PopNotes({ reminder, onSave }: { reminder: Reminder; onSave: (notes: string) => void }) {
+  const { t } = useI18n();
+  const leave = useLeaveSave<HTMLTextAreaElement>(onSave);
+  return (
+    <textarea
+      className="rx-pop-notes"
+      dir="auto"
+      defaultValue={reminder.notes ?? ""}
+      rows={1}
+      placeholder={t("reminders.notes")}
+      aria-label={t("reminders.notes")}
+      onInput={(e) => grow(e.currentTarget)}
+      ref={(el) => {
+        leave.attach(el);
+        if (el) grow(el);
+      }}
+      onFocus={leave.onFocus}
+      onBlur={leave.onBlur}
+    />
+  );
+}
+
+function grow(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+}
+
+/**
+ * A reminder's details as Reminders on the Mac shows them: an Info popover from its (i), beside
+ * the row rather than in it, so the list under it never moves. Placed to the left of the (i) —
+ * which sits at the list's trailing edge — and under it where the window is too narrow; kept on
+ * screen as the list scrolls. A group, not a dialog: the list's keys go on working with it open,
+ * and Escape or a click elsewhere closes it (RemindersView, above).
+ */
+function ReminderInfo({ guid, label, children }: { guid: string; label: string; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    const put = () => {
+      const button = document.querySelector(`.rx-row[data-guid="${CSS.escape(guid)}"] .rx-info-button`);
+      const at = button?.getBoundingClientRect();
+      if (!at) return;
+      const pad = 8;
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      let left = at.left - 10 - width;
+      let top = at.top + at.height / 2 - 40;
+      if (left < pad) {
+        left = Math.max(pad, Math.min(at.right - width, window.innerWidth - pad - width));
+        top = at.bottom + 6;
+      }
+      top = Math.max(pad, Math.min(top, window.innerHeight - pad - height));
+      setPlace((p) => (p && p.left === left && p.top === top ? p : { left, top }));
+    };
+    put();
+    const grown = new ResizeObserver(put);
+    grown.observe(el);
+    window.addEventListener("resize", put);
+    window.addEventListener("scroll", put, true);
+    return () => {
+      grown.disconnect();
+      window.removeEventListener("resize", put);
+      window.removeEventListener("scroll", put, true);
+    };
+  }, [guid]);
+  return (
+    <Portal>
+      <div
+        ref={box}
+        className="popover rx-detail rx-pop"
+        role="group"
+        aria-label={label}
+        style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }}
+      >
+        {children}
+      </div>
+    </Portal>
+  );
+}
+
 /**
  * The next reminder, being typed right below the one Return was pressed on. Return adds it and
  * goes on to another; Return or Escape on an empty one ends there, and leaving it with words
@@ -4001,6 +4128,7 @@ function NextReminder({ line, subtask, onAdd, onCancel }: { line: number; subtas
         <div className="rx-title-row">
           <input
             className="rx-title"
+            dir="auto"
             autoFocus
             aria-label={t("reminders.newReminderAria")}
             onKeyDown={(e) => {
@@ -4190,7 +4318,7 @@ function ListInfo({ list, onClose, onDone }: {
                   pickAt(to);
                 }}
               >
-                <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
+                <Icon {...icon("md")} aria-hidden="true" />
               </button>
             ))}
           </div>
@@ -4215,42 +4343,61 @@ function DueField({ reminder, onChange }: { reminder: Reminder; onChange: (day: 
   const w = reminder.dueAt === null ? null : reminder.allDay ? localWall(reminder.dueAt) : wallIn(zoneOf(reminder), reminder.dueAt);
   const day = w ? `${w.y}-${pad2(w.m)}-${pad2(w.d)}` : "";
   const time = w && !reminder.allDay ? `${pad2(w.h)}:${pad2(w.min)}` : null;
+  const today = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  };
+  // Date and Time each a switch with its field beside it, as the Mac's info popover has them:
+  // a first date is today, a first time 9:00, and Time turned on with no date gives it today.
   return (
-    <div className="rx-field">
-      <span>{t("reminders.date")}</span>
-      <div className="rx-due">
-        <input
-          type="date"
-          className="field rx-due-day"
-          aria-label={t("reminders.dateFor", { title: reminder.title })}
-          defaultValue={day}
-          key={`d${reminder.dueAt}`}
-          // A new date keeps the time already set; a first date is a day, as on the phone.
-          onBlur={(e) => e.target.value !== day && onChange(e.target.value, e.target.value ? time : null)}
-        />
-        <label className="rx-switch">
-          <input
-            type="checkbox"
-            role="switch"
-            aria-label={t("reminders.timeFor", { title: reminder.title })}
-            checked={time !== null}
-            disabled={!day}
-            onChange={(e) => onChange(day, e.target.checked ? "09:00" : null)}
-          />
-          <span className="switch" aria-hidden="true" />
-          <span>{t("reminders.time")}</span>
-        </label>
-        {time !== null && w && (
-          <TimeField
-            className="field"
-            label={t("reminders.timeOfDayFor", { title: reminder.title })}
-            hours={w.h}
-            minutes={w.min}
-            onChange={(h, m) => onChange(day, `${pad2(h)}:${pad2(m)}`)}
-          />
-        )}
+    <>
+      <div className="rx-field">
+        <span>{t("reminders.date")}</span>
+        <div className="rx-due">
+          <label className="rx-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={t("reminders.date")}
+              checked={day !== ""}
+              onChange={(e) => onChange(e.target.checked ? today() : "", null)}
+            />
+            <span className="switch" aria-hidden="true" />
+          </label>
+          {day && (
+            <DateField
+              label={t("reminders.dateFor", { title: reminder.title })}
+              value={day}
+              // A new date keeps the time already set.
+              onChange={(next) => onChange(next, time)}
+            />
+          )}
+        </div>
       </div>
-    </div>
+      <div className="rx-field">
+        <span>{t("reminders.time")}</span>
+        <div className="rx-due">
+          <label className="rx-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={t("reminders.timeFor", { title: reminder.title })}
+              checked={time !== null}
+              onChange={(e) => onChange(day || today(), e.target.checked ? "09:00" : null)}
+            />
+            <span className="switch" aria-hidden="true" />
+          </label>
+          {time !== null && w && (
+            <TimeField
+              label={t("reminders.timeOfDayFor", { title: reminder.title })}
+              hours={w.h}
+              minutes={w.min}
+              onChange={(h, m) => onChange(day, `${pad2(h)}:${pad2(m)}`)}
+            />
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -4279,14 +4426,13 @@ function UrlField({ reminder, url, onSave }: { reminder: Reminder; url: string |
     );
   }
   return (
-    <label className="rx-field rx-field-url">
-      <span>URL</span>
+    <span className="rx-pop-url">
       <input
-        className="field"
+        className="rx-pop-line"
         type="url"
         key={`${reminder.guid}-${url ?? ""}`}
         defaultValue={url ?? ""}
-        placeholder={t("reminders.addUrl")}
+        placeholder={t("reminders.url")}
         aria-label={t("reminders.urlFor", { title: reminder.title })}
         onBlur={(e) => {
           const typed = e.target.value.trim();
@@ -4306,7 +4452,7 @@ function UrlField({ reminder, url, onSave }: { reminder: Reminder; url: string |
           {t("reminders.open")}
         </a>
       )}
-    </label>
+    </span>
   );
 }
 
@@ -4436,7 +4582,7 @@ function TagsField({ reminder, tags, known, onOpen, onAdd, onRemove }: {
             </button>
             {REMINDER_DETAIL_WRITES && (
               <button type="button" className="rx-tag-remove" aria-label={t("reminders.removeTag", { tag: name })} onClick={() => onRemove(name)}>
-                <X aria-hidden="true" size={11} strokeWidth={2.5} />
+                <X {...icon("sm")} aria-hidden="true" />
               </button>
             )}
           </span>
@@ -4725,14 +4871,11 @@ function RepeatField({ reminder, rule, onChange }: {
               }}
             />
             {endAt !== null && (
-              <input
-                type="date"
-                className="field rx-due-day"
-                aria-label={t("reminders.endRepeatDateFor", { title: reminder.title })}
-                defaultValue={endDay}
-                key={`e${endAt}`}
+              <DateField
+                label={t("reminders.endRepeatDateFor", { title: reminder.title })}
+                value={endDay}
                 min={due ? `${due.y}-${pad2(due.m)}-${pad2(due.d)}` : undefined}
-                onBlur={(e) => e.target.value && e.target.value !== endDay && onChange({ frequency, interval }, endOfDayIn(e.target.value, zone), days)}
+                onChange={(day) => day !== endDay && onChange({ frequency, interval }, endOfDayIn(day, zone), days)}
               />
             )}
           </div>

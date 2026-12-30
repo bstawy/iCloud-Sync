@@ -161,15 +161,23 @@ fn explorer_lists_and_opens_icloud_drive() {
     sub.parent_id = Some(ROOT.into());
     root.push(sub.clone());
     let inner = vec![file("in", "inside", "bin", 70_000)];
-    let tree: HashMap<String, Vec<DriveItem>> =
-        [(ROOT.to_string(), root), (sub.drivewsid.clone(), inner)].into();
+    let mut gone = sub.clone();
+    gone.drivewsid = "FOLDER::com.apple.CloudDocs::gone".into();
+    gone.name = "Gone".into();
+    root.push(gone.clone());
+    let tree: HashMap<String, Vec<DriveItem>> = [
+        (ROOT.to_string(), root),
+        (sub.drivewsid.clone(), inner),
+        (gone.drivewsid.clone(), vec![file("g", "g", "bin", 10)]),
+    ]
+    .into();
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep test {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync test {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -177,7 +185,7 @@ fn explorer_lists_and_opens_icloud_drive() {
     let id = cloud::sync_root_id(&format!("test{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep test",
+        name: "iCloud Sync test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let folder = cloud::start(
@@ -313,6 +321,33 @@ fn explorer_lists_and_opens_icloud_drive() {
         5000
     );
 
+    // Two folders deleted at Apple: one holding only what Apple has goes from here; one holding
+    // a file made here and not sent yet stays, with that file, which exists nowhere else.
+    assert_eq!(dir(&place.join("Gone")), ["g.bin"]);
+    cmd("echo unsent> Trip\\unsent.txt");
+    library
+        .lock()
+        .unwrap()
+        .get_mut(ROOT)
+        .unwrap()
+        .retain(|i| i.name != "Trip" && i.name != "Gone");
+    folder.refresh(ROOT);
+    let listed = dir(&place);
+    assert!(
+        !listed.contains(&"Gone".to_string()),
+        "Gone still in {listed:?}"
+    );
+    assert!(
+        listed.contains(&"Trip".to_string()),
+        "Trip was deleted with a file not sent yet in it: {listed:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(place.join("Trip").join("unsent.txt"))
+            .unwrap()
+            .trim(),
+        "unsent"
+    );
+
     cmd("echo hello> new.txt");
     until("upload new.txt");
     cmd("mkdir NewFolder && echo inside> NewFolder\\a.txt");
@@ -442,7 +477,7 @@ fn explorer_shows_icloud_photos() {
         .build()
         .unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep photos test {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync photos test {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-photos-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let cached = out.join("cached.jpg");
@@ -451,7 +486,7 @@ fn explorer_shows_icloud_photos() {
     let id = cloud::sync_root_id(&format!("photos{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep photos test",
+        name: "iCloud Sync photos test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let folder = cloud::start(
@@ -594,7 +629,7 @@ public static class Thumb {{
             let mut alpha = WTSAT_UNKNOWN;
             provider
                 .GetThumbnail(96, &mut bitmap, &mut alpha)
-                .expect("Skykeep's provider draws a thumbnail");
+                .expect("iCloud Sync's provider draws a thumbnail");
             let _ = DeleteObject(bitmap.into());
         }
         assert!(
@@ -603,7 +638,7 @@ public static class Thumb {{
                 .unwrap()
                 .iter()
                 .any(|(_, p)| p.ends_with("IMG_0001.JPG")),
-            "the provider asked Skykeep over the pipe"
+            "the provider asked iCloud Sync over the pipe"
         );
         // Send to iPhone, the command Windows 11's menu shows from the MSIX package: the same
         // DLL, its title, state and icon answered at once.
@@ -671,15 +706,15 @@ public static class Thumb {{
             String::from_utf8_lossy(&hosts.stdout)
         );
         println!(
-            "thumbnail through Skykeep's provider: answer {answer:?}, asked {:?} {}",
+            "thumbnail through iCloud Sync's provider: answer {answer:?}, asked {:?} {}",
             asked_for.lock().unwrap(),
             String::from_utf8_lossy(&asked.stderr)
         );
-        assert_eq!(answer, "0", "Explorer drew Skykeep's thumbnail");
+        assert_eq!(answer, "0", "Explorer drew iCloud Sync's thumbnail");
         let asked_for = asked_for.lock().unwrap();
         assert!(
             asked_for.iter().any(|(_, p)| p.ends_with("IMG_0003.JPG")),
-            "the provider asked Skykeep for that photo"
+            "the provider asked iCloud Sync for that photo"
         );
         assert!(
             !log.lock().unwrap()[before..]
@@ -794,13 +829,13 @@ fn a_restart_takes_the_folder_back_up() {
     let log = Arc::new(std::sync::Mutex::new(Vec::new()));
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep restart {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync restart {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-restart-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("restart{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep restart test",
+        name: "iCloud Sync restart test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let provider = || {
@@ -815,6 +850,10 @@ fn a_restart_takes_the_folder_back_up() {
         cloud::start(&place, &shown, provider()).expect("the first run takes the folder up");
     assert!(dir(&place).contains(&"first.bin".to_string()));
     drop(first);
+    assert!(
+        !cloud::left_over(&place),
+        "closed, it is still the account's folder"
+    );
     let second = cloud::start(&place, &shown, provider()).expect("the next run takes it up again");
     let listed = dir(&place.join("Later"));
     assert_eq!(
@@ -825,6 +864,11 @@ fn a_restart_takes_the_folder_back_up() {
     );
     drop(second);
     cloud::unregister(&place, &id);
+    std::fs::write(place.join("kept.txt"), b"mine").unwrap();
+    assert!(
+        cloud::left_over(&place),
+        "signed out, what is in it is no account's"
+    );
     let _ = std::fs::remove_dir_all(&place);
     let _ = std::fs::remove_dir_all(&out);
 }
@@ -914,7 +958,7 @@ fn a_clash_or_a_failed_listing_never_breaks_a_folder() {
     )])));
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep clash {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync clash {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-clash-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     // A plain folder of the same name, with a file of the person's in it.
@@ -923,7 +967,7 @@ fn a_clash_or_a_failed_listing_never_breaks_a_folder() {
     let id = cloud::sync_root_id(&format!("clash{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep clash test",
+        name: "iCloud Sync clash test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let up = cloud::start(
@@ -967,6 +1011,209 @@ fn a_clash_or_a_failed_listing_never_breaks_a_folder() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
+/// A folder renamed in Explorer still gets what Apple adds to it, as does a folder inside it;
+/// and one made since under its old name is never filled with its items or emptied of its own.
+#[test]
+fn a_renamed_folder_still_gets_changes_and_its_old_name_is_left_alone() {
+    struct Known(Arc<std::sync::Mutex<HashMap<String, Vec<DriveItem>>>>);
+    impl Store for Known {
+        fn children(&self, folder: &str) -> Option<Vec<DriveItem>> {
+            Some(
+                self.0
+                    .lock()
+                    .unwrap()
+                    .get(folder)
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        }
+    }
+    let sub = |id: &str, name: &str, parent: &str| DriveItem {
+        drivewsid: format!("FOLDER::com.apple.CloudDocs::{id}"),
+        parent_id: Some(parent.into()),
+        kind: "FOLDER".into(),
+        name: name.into(),
+        extension: None,
+        size: None,
+        ..file("x", "x", "x", 0)
+    };
+    let within = |id: &str, folder: &DriveItem| DriveItem {
+        parent_id: Some(folder.drivewsid.clone()),
+        ..file(id, id, "txt", 10)
+    };
+    let work = sub("work", "Work", ROOT);
+    let deep = sub("deep", "Deep", &work.drivewsid);
+    let tree: HashMap<String, Vec<DriveItem>> = [
+        (ROOT.to_string(), vec![work.clone()]),
+        (
+            work.drivewsid.clone(),
+            vec![within("one", &work), deep.clone()],
+        ),
+        (deep.drivewsid.clone(), vec![within("two", &deep)]),
+    ]
+    .into();
+    let library = Arc::new(std::sync::Mutex::new(tree.clone()));
+    let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
+    let place = base.join(format!("iCloud Sync renamed {}", std::process::id()));
+    let out = std::env::temp_dir().join(format!("skykeep-renamed-out-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let id = cloud::sync_root_id(&format!("renamed{}", std::process::id())).unwrap();
+    let shown = Shown {
+        id: &id,
+        name: "iCloud Sync renamed test",
+        icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
+    };
+    let up = cloud::start(
+        &place,
+        &shown,
+        Provider::new(
+            Arc::new(Apple(tree, Arc::clone(&log))),
+            Arc::new(Known(Arc::clone(&library))),
+            rt.handle().clone(),
+            out.join("sending"),
+        ),
+    )
+    .expect("the folder comes up");
+    assert!(dir(&place).contains(&"Work".to_string()));
+    assert!(dir(&place.join("Work")).contains(&"one.txt".to_string()));
+    assert!(dir(&place.join("Work").join("Deep")).contains(&"two.txt".to_string()));
+
+    // Saved a moment before its folder is renamed, so still to go when its path is gone.
+    std::fs::write(place.join("Work").join("draft.txt"), b"draft").unwrap();
+    let status = Command::new("cmd")
+        .args(["/c", "ren"])
+        .arg(place.join("Work"))
+        .arg("Office")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    // Windows tells of the rename a moment after it is done.
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    // Another folder under the old name, with a file of the person's.
+    std::fs::create_dir(place.join("Work")).unwrap();
+    std::fs::write(place.join("Work").join("mine.txt"), b"mine").unwrap();
+    {
+        let mut l = library.lock().unwrap();
+        l.get_mut(&work.drivewsid)
+            .unwrap()
+            .push(within("three", &work));
+        l.get_mut(&deep.drivewsid)
+            .unwrap()
+            .push(within("four", &deep));
+    }
+    up.refresh(&work.drivewsid);
+    up.refresh(&deep.drivewsid);
+    let office = dir(&place.join("Office"));
+    assert!(office.contains(&"three.txt".to_string()), "{office:?}");
+    let inside = dir(&place.join("Office").join("Deep"));
+    assert!(inside.contains(&"four.txt".to_string()), "{inside:?}");
+    assert_eq!(dir(&place.join("Work")), ["mine.txt"]);
+    let sent = || {
+        let log = log.lock().unwrap();
+        log.iter().any(|l| l.starts_with("upload draft.txt "))
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    while !sent() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    assert!(sent(), "{:?}", log.lock().unwrap());
+    drop(up);
+    cloud::unregister(&place, &id);
+    let _ = std::fs::remove_dir_all(&place);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// A folder of files moved in whole, one of which Apple can't take at first: every file reaches
+/// Apple, that one too. The first failure ended the send, and the rest waited for a restart.
+#[test]
+fn a_folder_moved_in_is_sent_whole_past_a_failure() {
+    struct Once(Apple, std::sync::atomic::AtomicBool);
+    impl Remote for Once {
+        fn mkdir(&self, p: &DriveItem, n: &str) -> Fut<DriveItem> {
+            self.0.mkdir(p, n)
+        }
+        fn upload(&self, f: &DriveItem, p: &Path) -> quince_vfs::Sends<DriveItem> {
+            let failing = p.file_name().is_some_and(|n| n == "b.txt")
+                && !self.1.swap(true, std::sync::atomic::Ordering::SeqCst);
+            if failing {
+                return quince_vfs::sends(async { Err("Apple did not answer".to_string()) });
+            }
+            self.0.upload(f, p)
+        }
+        fn replace(&self, i: &DriveItem, p: &Path) -> quince_vfs::Sends<Option<DriveItem>> {
+            self.0.replace(i, p)
+        }
+        fn rename(&self, i: &DriveItem, n: &str) -> Fut<()> {
+            self.0.rename(i, n)
+        }
+        fn move_to(&self, i: &DriveItem, f: &DriveItem) -> Fut<()> {
+            self.0.move_to(i, f)
+        }
+        fn delete(&self, i: &DriveItem) -> Fut<()> {
+            self.0.delete(i)
+        }
+        fn list(&self, f: &str) -> Fut<Vec<DriveItem>> {
+            self.0.list(f)
+        }
+        fn read(&self, i: &DriveItem, o: u64, l: u64) -> Fut<Vec<u8>> {
+            self.0.read(i, o, l)
+        }
+    }
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
+    let place = base.join(format!("iCloud Sync moved in {}", std::process::id()));
+    let from = base.join(format!("iCloud Sync moved from {}", std::process::id()));
+    let out = std::env::temp_dir().join(format!("skykeep-moved-out-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::create_dir_all(&from).unwrap();
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        std::fs::write(from.join(name), name).unwrap();
+    }
+    let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let tree: HashMap<String, Vec<DriveItem>> = HashMap::from([(ROOT.to_string(), Vec::new())]);
+    let id = cloud::sync_root_id(&format!("moved{}", std::process::id())).unwrap();
+    let shown = Shown {
+        id: &id,
+        name: "iCloud Sync moved test",
+        icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
+    };
+    let up = cloud::start(
+        &place,
+        &shown,
+        Provider::new(
+            Arc::new(Once(
+                Apple(tree.clone(), Arc::clone(&log)),
+                std::sync::atomic::AtomicBool::new(false),
+            )),
+            Arc::new(Library(Arc::new(std::sync::Mutex::new(tree)))),
+            rt.handle().clone(),
+            out.join("sending"),
+        ),
+    )
+    .expect("the folder comes up");
+    let _ = dir(&place);
+    std::fs::rename(&from, place.join("Trip")).unwrap();
+    let sent = |name: &str| {
+        let log = log.lock().unwrap();
+        log.iter()
+            .filter(|l| l.starts_with(&format!("upload {name} ")))
+            .count()
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
+    while names.iter().any(|n| sent(n) == 0) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let counts: Vec<usize> = names.iter().map(|n| sent(n)).collect();
+    assert_eq!(counts, [1, 1, 1, 1], "{:?}", log.lock().unwrap());
+    drop(up);
+    cloud::unregister(&place, &id);
+    let _ = std::fs::remove_dir_all(&place);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
 /// A folder opened in an earlier run is still brought up to date after a restart: Windows never
 /// asks for a folder it already has whole, so one known only from this run's opens was left
 /// stale for good — a note changed on the Mac never reached it.
@@ -1000,13 +1247,13 @@ fn a_folder_opened_before_a_restart_stays_up_to_date() {
     let tree: HashMap<String, Vec<DriveItem>> = library.lock().unwrap().clone();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep fresh {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync fresh {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-fresh-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("fresh{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep fresh test",
+        name: "iCloud Sync fresh test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let provider = || {
@@ -1049,6 +1296,140 @@ fn a_folder_opened_before_a_restart_stays_up_to_date() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
+/// All of iCloud Drive kept on this PC (#799): every file in every folder is brought down with
+/// nobody opening it, one added on another device after that too; one given back by hand
+/// ("Free up space") stays given back; and turned off, a new file waits to be opened again.
+#[test]
+fn all_of_icloud_drive_is_kept_on_this_pc() {
+    use std::os::windows::fs::MetadataExt;
+    let folder = |id: &str, name: &str, parent: &str| DriveItem {
+        drivewsid: format!("FOLDER::com.apple.CloudDocs::{id}"),
+        parent_id: Some(parent.into()),
+        kind: "FOLDER".into(),
+        name: name.into(),
+        extension: None,
+        size: None,
+        ..file("x", "x", "x", 0)
+    };
+    let within = |id: &str, size: i64, parent: &DriveItem| DriveItem {
+        parent_id: Some(parent.drivewsid.clone()),
+        ..file(id, id, "bin", size)
+    };
+    // Folders no program ever opens: one with a file and a folder in it, and an empty one.
+    let trips = folder("trips", "Trips", ROOT);
+    let old = folder("old", "Old", &trips.drivewsid);
+    let tree: HashMap<String, Vec<DriveItem>> = [
+        (
+            ROOT.to_string(),
+            vec![
+                file("film", "film", "bin", 9_000_000),
+                trips.clone(),
+                folder("empty", "Empty", ROOT),
+            ],
+        ),
+        (
+            trips.drivewsid.clone(),
+            vec![within("map", 5000, &trips), old.clone()],
+        ),
+        (old.drivewsid.clone(), vec![within("ticket", 6000, &old)]),
+    ]
+    .into();
+    let library = Arc::new(std::sync::Mutex::new(tree.clone()));
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
+    let place = base.join(format!("iCloud Sync keep {}", std::process::id()));
+    let out = std::env::temp_dir().join(format!("skykeep-keep-out-{}", std::process::id()));
+    std::fs::create_dir_all(&out).unwrap();
+    let id = cloud::sync_root_id(&format!("keep{}", std::process::id())).unwrap();
+    let shown = Shown {
+        id: &id,
+        name: "iCloud Sync keep test",
+        icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
+    };
+    let up = cloud::start(
+        &place,
+        &shown,
+        Provider::new(
+            Arc::new(Apple(tree, Arc::new(std::sync::Mutex::new(Vec::new())))),
+            Arc::new(Library(Arc::clone(&library))),
+            rt.handle().clone(),
+            out.join("sending"),
+        ),
+    )
+    .expect("up");
+    // Its attributes alone: read, a file would come down for that.
+    let here = |name: &str| {
+        std::fs::symlink_metadata(place.join(name))
+            .is_ok_and(|m| m.file_attributes() & 0x0040_0000 == 0)
+    };
+    let wait_for = |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..150 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        panic!("{what} never happened: {:?}", up.progress());
+    };
+
+    up.keep_all(true);
+    wait_for("keeping it all", &|| {
+        let p = up.progress();
+        !p.listing && p.files == 3 && p.done_files == 3
+    });
+    assert!(here("film.bin") && here("Trips\\map.bin") && here("Trips\\Old\\ticket.bin"));
+    assert_eq!(up.progress().done_bytes, 9_011_000);
+    // Opened by another program after that, each folder shows what is in it, once.
+    let shows = |folder: &Path| {
+        let mut names = dir(folder);
+        names.sort();
+        names
+    };
+    assert_eq!(shows(&place), ["Empty", "Trips", "film.bin"]);
+    assert_eq!(shows(&place.join("Trips")), ["Old", "map.bin"]);
+    assert_eq!(shows(&place.join("Trips\\Old")), ["ticket.bin"]);
+    assert!(shows(&place.join("Empty")).is_empty());
+    let film = std::fs::read(place.join("film.bin")).unwrap();
+    assert!(film.iter().zip(0..).all(|(&b, i)| b == byte(i)));
+
+    let add = |name: &str| {
+        library
+            .lock()
+            .unwrap()
+            .get_mut(ROOT)
+            .unwrap()
+            .push(file(name, name, "bin", 700));
+        up.refresh(ROOT);
+        up.settle();
+    };
+    add("later");
+    wait_for("keeping a file added later", &|| here("later.bin"));
+
+    assert!(Command::new("cmd")
+        .args(["/c", "attrib +U -P film.bin"])
+        .current_dir(&place)
+        .status()
+        .unwrap()
+        .success());
+    wait_for("freeing film.bin", &|| !here("film.bin"));
+    up.settle();
+    wait_for("leaving film.bin out", &|| {
+        let p = up.progress();
+        !p.listing && p.files == 3
+    });
+    assert!(!here("film.bin"), "given back by hand, it stays so");
+
+    up.keep_all(false);
+    add("last");
+    wait_for("last.bin being listed", &|| place.join("last.bin").exists());
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(!here("last.bin"), "it waits to be opened again");
+    drop(up);
+    cloud::unregister(&place, &id);
+    let _ = std::fs::remove_dir_all(&place);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
 /// An empty folder opens in File Explorer, empty (QQueng, #44: every empty folder, in iCloud
 /// Drive and in iCloud Photos, failed with "The cloud operation is invalid").
 #[test]
@@ -1079,13 +1460,13 @@ fn an_empty_folder_opens() {
     .into();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep empty {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync empty {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-empty-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("empty{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep empty test",
+        name: "iCloud Sync empty test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let up = cloud::start(
@@ -1146,13 +1527,13 @@ fn a_file_deeper_than_260_characters_is_kept_in_sync() {
     let log = Arc::new(std::sync::Mutex::new(Vec::new()));
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep deep {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync deep {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-deep-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("deep{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep deep test",
+        name: "iCloud Sync deep test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let up = cloud::start(
@@ -1355,7 +1736,7 @@ impl Store for Known {
 fn a_save_during_an_upload_makes_no_conflicted_copy() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep saves {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync saves {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-saves-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -1363,7 +1744,7 @@ fn a_save_during_an_upload_makes_no_conflicted_copy() {
     let id = cloud::sync_root_id(&format!("saves{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep saves",
+        name: "iCloud Sync saves",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let folder = cloud::start(
@@ -1444,7 +1825,7 @@ fn a_save_during_an_upload_makes_no_conflicted_copy() {
 fn atomic_saves_every_moment_make_no_conflicted_copy() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep atomic {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync atomic {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-atomic-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -1456,7 +1837,7 @@ fn atomic_saves_every_moment_make_no_conflicted_copy() {
     let id = cloud::sync_root_id(&format!("atomic{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep atomic",
+        name: "iCloud Sync atomic",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let folder = cloud::start(
@@ -1649,13 +2030,13 @@ fn a_photo_downloading_for_over_a_minute_still_opens() {
     .into();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep slow {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync slow {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-slow-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("slow{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep slow test",
+        name: "iCloud Sync slow test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let up = cloud::start(
@@ -1769,13 +2150,13 @@ fn a_listing_taken_back_part_way_is_listed_again() {
     let go = Arc::new(tokio::sync::Notify::new());
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep held {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync held {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-held-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("held{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep held test",
+        name: "iCloud Sync held test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let provider = || {
@@ -1871,13 +2252,13 @@ fn a_file_opens_on_a_slow_line() {
     .into();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep slow line {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync slow line {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-slowline-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("slowline{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep slow line test",
+        name: "iCloud Sync slow line test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let up = cloud::start(
@@ -1935,13 +2316,13 @@ fn room_is_made_from_files_not_kept_or_open() {
     .into();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let place = base.join(format!("Skykeep room {}", std::process::id()));
+    let place = base.join(format!("iCloud Sync room {}", std::process::id()));
     let out = std::env::temp_dir().join(format!("skykeep-room-out-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let id = cloud::sync_root_id(&format!("room{}", std::process::id())).unwrap();
     let shown = Shown {
         id: &id,
-        name: "Skykeep room test",
+        name: "iCloud Sync room test",
         icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
     };
     let up = cloud::start(
@@ -2164,7 +2545,7 @@ impl Saves {
     fn start(tag: &str) -> Saves {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-        let place = base.join(format!("Skykeep {tag} {}", std::process::id()));
+        let place = base.join(format!("iCloud Sync {tag} {}", std::process::id()));
         let out = std::env::temp_dir().join(format!("skykeep-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&out).unwrap();
         let apple = Arc::new(Drive {
@@ -2177,7 +2558,7 @@ impl Saves {
         let id = cloud::sync_root_id(&format!("{tag}{}", std::process::id())).unwrap();
         let shown = Shown {
             id: &id,
-            name: "Skykeep saves",
+            name: "iCloud Sync saves",
             icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
         };
         let folder = cloud::start(
@@ -2728,7 +3109,7 @@ impl Saving {
     fn start(tag: &str, cloud: &Arc<patterns::apple::Cloud>) -> Saving {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let base = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-        let place = base.join(format!("Skykeep {tag} {}", std::process::id()));
+        let place = base.join(format!("iCloud Sync {tag} {}", std::process::id()));
         let out = std::env::temp_dir().join(format!("skykeep-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&out).unwrap();
         let id = cloud::sync_root_id(&format!("{tag}{}", std::process::id())).unwrap();
@@ -2747,7 +3128,7 @@ impl Saving {
     fn connect(&mut self) {
         let shown = Shown {
             id: &self.id,
-            name: "Skykeep saves",
+            name: "iCloud Sync saves",
             icon: "%SystemRoot%\\system32\\imageres.dll,-1043",
         };
         let folder = cloud::start(

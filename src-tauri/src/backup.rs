@@ -2,7 +2,7 @@
 //! app. Here the app gives it the library, the session and the window (the [`Host`]), and the
 //! window's commands call it.
 
-use crate::Data;
+use crate::state::Data;
 use quince_backup::backup::{Host, Service, Status};
 use quince_sync::library_lock::LibraryLock;
 use std::sync::atomic::Ordering;
@@ -25,14 +25,18 @@ impl Host for Desktop {
     }
 
     fn cloudkit(&self) -> futures_util::future::BoxFuture<'_, Result<Service, String>> {
-        Box::pin(async move { crate::cloudkit_context(&self.0.state::<crate::Auth>()).await })
+        Box::pin(async move {
+            crate::state::cloudkit_context(&self.0.state::<crate::state::Auth>()).await
+        })
     }
 
     fn drive(&self) -> futures_util::future::BoxFuture<'_, Result<(Service, String), String>> {
         Box::pin(async move {
-            let drive = crate::drive_context(&self.0.state::<crate::Auth>()).await?;
+            let drive =
+                crate::commands::drive::drive_context(&self.0.state::<crate::state::Auth>())
+                    .await?;
             let docws = {
-                let auth = self.0.state::<crate::Auth>();
+                let auth = self.0.state::<crate::state::Auth>();
                 let client = auth.client.lock().await;
                 client
                     .session()
@@ -41,6 +45,10 @@ impl Host for Desktop {
             };
             Ok((drive, docws))
         })
+    }
+
+    fn synced(&self, library: &quince_core::Library) -> Vec<std::path::PathBuf> {
+        crate::mount::synced(&self.0, library)
     }
 
     fn hidden_open(&self) -> bool {
@@ -111,6 +119,7 @@ pub async fn free_up_plan(
     months: u32,
     app: AppHandle,
 ) -> Result<quince_core::free_up::Plan, String> {
+    quince_sync::switch::ensure_on(&app.state::<Data>().0, "photos").await?;
     let before = jiff::Zoned::now()
         .checked_sub(jiff::Span::new().months(i64::from(months.clamp(1, 120))))
         .map_err(|e| e.to_string())?
@@ -129,6 +138,9 @@ pub async fn free_up_plan(
 /// the background; how it goes comes with the backup's own status.
 #[tauri::command]
 pub async fn free_up_start(ids: Vec<String>, app: AppHandle) -> Result<(), String> {
+    // With Photos off, Apple is not asked and nothing is deleted: queued instead, the deletes
+    // would go whenever Photos came back on, unchecked against what changed meanwhile.
+    quince_sync::switch::ensure_on(&app.state::<Data>().0, "photos").await?;
     let _ = APP.set(app.clone());
     let host = Desktop(app);
     let teller = host.clone();
@@ -146,6 +158,7 @@ pub async fn free_up_start(ids: Vec<String>, app: AppHandle) -> Result<(), Strin
 pub async fn free_up_drive_plan(
     app: AppHandle,
 ) -> Result<quince_backup::free_up::DrivePlan, String> {
+    quince_sync::switch::ensure_on(&app.state::<Data>().0, "drive").await?;
     quince_backup::free_up::drive_plan(&Desktop(app)).await
 }
 
@@ -153,6 +166,7 @@ pub async fn free_up_drive_plan(
 /// and only as the version the backup copied. Runs in the background, as [`free_up_start`].
 #[tauri::command]
 pub async fn free_up_drive_start(ids: Vec<String>, app: AppHandle) -> Result<(), String> {
+    quince_sync::switch::ensure_on(&app.state::<Data>().0, "drive").await?;
     let _ = APP.set(app.clone());
     let host = Desktop(app);
     let teller = host.clone();

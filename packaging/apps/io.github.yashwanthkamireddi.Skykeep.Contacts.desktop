@@ -11,6 +11,6 @@ Exec=skykeep --app contacts
 Icon=io.github.yashwanthkamireddi.Skykeep.Contacts
 Terminal=false
 Categories=Office;
-Keywords=Skykeep;iCloud;people;address;
+Keywords=iCloud Sync;iCloud;people;address;
 StartupNotify=true
 StartupWMClass=io.github.yashwanthkamireddi.Skykeep.Contacts

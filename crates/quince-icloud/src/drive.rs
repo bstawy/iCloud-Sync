@@ -370,6 +370,44 @@ pub enum Placing {
     /// file of the name is an earlier copy of this one. Never over a folder; a link there is
     /// replaced itself, never followed.
     Replace,
+    /// As `Replace`, but only over the very file described, looked at as the new one is moved
+    /// in: one changed or put there since, while the download ran too, is left as it is and the
+    /// download refused.
+    ReplaceOnly(Stamp),
+}
+
+/// A plain file as it stood once: its size and the date it carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Stamp {
+    pub size: u64,
+    pub modified: std::time::SystemTime,
+}
+
+impl Stamp {
+    /// The file at `path` as it stands; `None` for anything but a plain file.
+    #[must_use]
+    pub fn of(path: &std::path::Path) -> Option<Stamp> {
+        let meta = std::fs::symlink_metadata(path)
+            .ok()
+            .filter(std::fs::Metadata::is_file)?;
+        Some(Stamp {
+            size: meta.len(),
+            modified: meta.modified().ok()?,
+        })
+    }
+
+    /// Whether the file at `path` is still this one.
+    #[must_use]
+    pub fn still_at(&self, path: &std::path::Path) -> bool {
+        Stamp::of(path)
+            .is_some_and(|now| now.size == self.size && same_date(now.modified, self.modified))
+    }
+}
+
+/// Whether two dates on files are the same, to within two seconds: FAT and exFAT keep no finer.
+#[must_use]
+pub fn same_date(a: std::time::SystemTime, b: std::time::SystemTime) -> bool {
+    a.duration_since(b).unwrap_or_else(|e| e.duration()) <= std::time::Duration::from_secs(2)
 }
 
 /// How many partial files one destination may have beside it at once: a download cut off by a
@@ -588,7 +626,12 @@ async fn place(
     cleanup: &mut Partial,
 ) -> Result<()> {
     let partial = partial.to_path_buf();
-    if placing == Placing::Replace {
+    let over = match placing {
+        Placing::New => false,
+        Placing::Replace => true,
+        Placing::ReplaceOnly(was) => was.still_at(destination),
+    };
+    if over {
         if std::fs::symlink_metadata(destination).is_ok_and(|m| m.is_dir()) {
             return Err(Error::Protocol(
                 "a folder is where the file would go".into(),
@@ -975,6 +1018,19 @@ pub async fn delete(
     not_shared_with_me(item)?;
     let parent = parent_of(item);
     let current = folder_listing(http, root, &params, parent).await?;
+    // A file changed on another device after it was deleted here (a delete held while offline,
+    // or while iCloud Drive was switched off) is kept: sent with the etag Apple has now, the
+    // delete threw away a version this computer never saw.
+    if !item.is_container() {
+        let now = current.iter().find(|i| i.drivewsid == item.drivewsid);
+        if let (Some(seen), Some(now)) = (item.modified_at, now.and_then(|i| i.modified_at)) {
+            if now > seen + 2 {
+                return Err(Error::Refused(
+                    quince_core::drive::CHANGED_SINCE_DELETED.into(),
+                ));
+            }
+        }
+    }
     let etag = current
         .iter()
         .find(|i| i.drivewsid == item.drivewsid)
@@ -1267,7 +1323,8 @@ async fn ask_for_copy(
 /// A copy of `item` made beside it, and found: what Apple answers the copy with says nothing
 /// of it, so it is the item in the folder that was not there before, of the same kind and
 /// extension — the one named after the original if another device added something meanwhile.
-/// Looked for a few times, spaced out, as a write takes Apple a moment to list.
+/// Looked for a few times, spaced out, as a write takes Apple a moment to list; one with another
+/// name only at the last, or a file someone else just added there was renamed and moved as the copy.
 async fn copy_beside(
     http: &reqwest::Client,
     docws_root: &str,
@@ -1278,10 +1335,13 @@ async fn copy_beside(
     let before = ask_for_copy(http, docws_root, drivews_root, params, item).await?;
     let parent = parent_of(item);
     let stem = without_copy(&item.name).to_lowercase();
-    for wait in [0u64, 400, 800, 1500, 2500, 4000] {
+    const WAITS: [u64; 6] = [0, 400, 800, 1500, 2500, 4000];
+    for (nth, wait) in WAITS.into_iter().enumerate() {
         if wait > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
         }
+        let named = |i: &DriveItem| i.name.to_lowercase().contains(&stem);
+        let last = nth + 1 == WAITS.len();
         let mut new: Vec<DriveItem> = folder_listing(http, drivews_root, params, parent)
             .await?
             .into_iter()
@@ -1291,8 +1351,10 @@ async fn copy_beside(
                     && !before.iter().any(|b| b.drivewsid == i.drivewsid)
             })
             .collect();
-        new.sort_by_key(|i| !i.name.to_lowercase().starts_with(&stem));
-        if let Some(copy) = new.into_iter().next() {
+        new.sort_by_key(|i| !named(i));
+        // Two strangers at the last: no telling which, if either, is the copy.
+        let sure = new.first().is_some_and(named) || (last && new.len() == 1);
+        if let Some(copy) = new.into_iter().next().filter(|_| sure) {
             return Ok(DriveItem {
                 parent_id: Some(parent.to_string()),
                 ..copy
@@ -2925,6 +2987,39 @@ mod write_tests {
         assert_eq!(failed[0].0, c.drivewsid);
     }
 
+    /// A delete held while offline (or while iCloud Drive was off) meets a file edited on the
+    /// iPhone since: the newer version stays, and nothing is sent to the trash.
+    #[tokio::test]
+    async fn a_held_delete_keeps_a_file_changed_since() {
+        let server = MockServer::start().await;
+        let seen = DriveItem {
+            modified_at: Some(1_757_000_000),
+            ..file()
+        };
+        Mock::given(method("POST"))
+            .and(path("/retrieveItemDetailsInFolders"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "drivewsid": "FOLDER::com.apple.CloudDocs::root",
+                "items": [{ "drivewsid": seen.drivewsid, "parentId": "FOLDER::com.apple.CloudDocs::root",
+                  "name": "report", "extension": "pdf", "type": "FILE", "etag": "e2",
+                  "dateModified": 1_757_090_000_000_i64 }]
+            }])))
+            .mount(&server)
+            .await;
+        let err = delete(&reqwest::Client::new(), &server.uri(), vec![], &seen)
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), quince_core::drive::CHANGED_SINCE_DELETED);
+        assert_eq!(err.kind(), quince_core::problem::Kind::Conflict);
+        let trashed = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.url.path().ends_with("/moveItemsToTrash"));
+        assert!(!trashed, "nothing may go to the trash");
+    }
+
     /// Delete Now that left the item in Recently Deleted is a failure, said so.
     #[tokio::test]
     async fn a_delete_now_that_did_nothing_is_reported() {
@@ -3781,8 +3876,12 @@ pub async fn upload(
     }
 }
 
+/// What an upload says when the connection went as Apple was filing it and stayed gone: not sent
+/// again at once, which could file it twice, but no last word either.
+pub const FILED_UNSURE: &str = "The connection dropped as this was being saved to iCloud, so it may be there already. Look in the folder before sending it again.";
+
 /// What a busy Drive is said to be, in one place so a retry can know it.
-const BUSY: &str = "iCloud Drive is busy right now — try this one again in a minute.";
+pub(crate) const BUSY: &str = "iCloud Drive is busy right now — try this one again in a minute.";
 
 #[allow(clippy::too_many_arguments)]
 async fn upload_once(
@@ -3861,18 +3960,29 @@ async fn upload_once(
         // listing can lag behind it.
         Err(e @ (Error::Network(_) | Error::Refused(_))) => {
             let id = format!("FILE::{zone}::{document_id}");
-            match item_details(http, drivews_root, &params, &id).await {
-                Ok(Some(item)) if item.size == Some(size as i64) => id,
-                _ => match folder_listing(http, drivews_root, &params, folder_id).await {
-                    Ok(items)
-                        if items
+            // Asked until Apple answers: with the connection down both looks fail too, and that
+            // is not "not there". Taken for it, the file went up again beside itself.
+            let mut filed = None;
+            for wait in [0u64, 2, 5, 10, 20] {
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                let details = item_details(http, drivews_root, &params, &id).await;
+                if matches!(&details, Ok(Some(item)) if item.size == Some(size as i64)) {
+                    filed = Some(true);
+                    break;
+                }
+                if let Ok(items) = folder_listing(http, drivews_root, &params, folder_id).await {
+                    filed = Some(
+                        items
                             .iter()
-                            .any(|i| i.drivewsid == id && i.size == Some(size as i64)) =>
-                    {
-                        id
-                    }
-                    _ => return Err(e),
-                },
+                            .any(|i| i.drivewsid == id && i.size == Some(size as i64)),
+                    );
+                    break;
+                }
+            }
+            match filed {
+                Some(true) => id,
+                Some(false) => return Err(e),
+                None => return Err(Error::Refused(FILED_UNSURE.into())),
             }
         }
         Err(e) => return Err(e),
@@ -4039,7 +4149,15 @@ async fn replace_once(
                     if signature.as_deref() == Some(sent.local.as_str()) => {}
                 Ok(Holding { version, .. }) if version.as_deref() == Some(etag) => return Err(e),
                 Ok(_) => return Err(Error::Conflict),
-                Err(_) => return Err(e),
+                // Nothing to say what it holds: Apple asked whether it has the file at all. Only
+                // its answer that it has none is "deleted elsewhere" (the caller then sends the
+                // bytes as a new file); a failure to ask stays the failure it was, tried again.
+                Err(_) => {
+                    return match item_details(http, drivews_root, &params, &item.drivewsid).await {
+                        Ok(None) => Err(Error::NotFound),
+                        _ => Err(e),
+                    }
+                }
             }
         }
         Err(e) => return Err(e),

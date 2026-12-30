@@ -22,7 +22,7 @@ pub mod protocol {
 
     /// The pipe for a Windows session: one per signed-in person, never another's.
     pub fn pipe_name(session: u32) -> String {
-        format!(r"\\.\pipe\Skykeep-thumbnails-{session}")
+        format!(r"\\.\pipe\iCloud Sync-thumbnails-{session}")
     }
 
     pub fn request(size: u32, path: &[u16]) -> Vec<u8> {

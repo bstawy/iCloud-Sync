@@ -781,35 +781,6 @@ fn rebuild_note_with(
     Some(out)
 }
 
-/// A text object rewritten as a device would edit it — the merge records edited in step and
-/// every other field copied through — for one edit at a known place: `removed` characters
-/// from character `at` replaced by `inserted`. The same message shape serves a note's body
-/// and a Notes table's texts (its rows' and columns' ordered sets).
-pub(crate) fn rewrite_text_object_at(
-    object: &[u8],
-    old_text: &str,
-    at: usize,
-    removed: usize,
-    inserted: &str,
-) -> Option<Vec<u8>> {
-    let chars: Vec<char> = old_text.chars().collect();
-    if at + removed > chars.len() {
-        return None;
-    }
-    let units = |cs: &[char]| cs.iter().map(|c| c.len_utf16() as u64).sum::<u64>();
-    let from = units(&chars[..at]);
-    let gone = units(&chars[at..at + removed]);
-    let mut new_text: String = chars[..at].iter().collect();
-    new_text.push_str(inserted);
-    new_text.extend(&chars[at + removed..]);
-    rebuild_note_with(
-        object,
-        old_text,
-        &new_text,
-        &[(from, gone, utf16_len(inserted))],
-    )
-}
-
 /// What to change about one paragraph's setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParagraphChange {
@@ -817,6 +788,8 @@ pub enum ParagraphChange {
     Style(u64),
     /// Tick or untick a checklist item.
     Checked(bool),
+    /// The paragraph's own id, which a link to a section names.
+    Section(uuid::Uuid),
 }
 
 /// Fields of a message, copied through, with every occurrence of `tag` taken out.
@@ -966,6 +939,11 @@ fn restyle(run: &[u8], change: ParagraphChange) -> Option<Vec<u8>> {
             let item = set_varint_field(&item, 2, u64::from(done))?;
             // In its place: every other field of the paragraph as it was, where it was.
             rewrite(&paragraph, &[5], &item)?
+        }
+        ParagraphChange::Section(id) => {
+            let mut p = without_field(&paragraph, 9)?;
+            p.extend(length_delimited(9, id.as_bytes()));
+            p
         }
     };
     // In its place too, so whatever else the run holds — fields this app does not know, a
@@ -1388,18 +1366,6 @@ fn attachment_run(id: &str, uti: &str, stamp: u64, paragraph: &[u8]) -> Vec<u8> 
     run
 }
 
-/// A note with an attachment placed at UTF-16 offset `at`. See [`insert_attachment_placed`].
-#[must_use]
-pub fn insert_attachment(
-    original: &[u8],
-    at: u64,
-    id: &str,
-    uti: &str,
-    stamp: u64,
-) -> Option<Vec<u8>> {
-    insert_attachment_placed(original, at, id, uti, stamp).map(|(d, _)| d)
-}
-
 /// A note with an attachment placed at UTF-16 offset `at`, as a phone places one: on a
 /// paragraph of its own. One object-replacement character (U+FFFC) goes in, with a newline
 /// before it when `at` is inside a line, and a newline after it unless it is the note's last
@@ -1655,7 +1621,11 @@ pub fn keep_their_formatting(
 
 /// `runs`, which describe `from`, laid over `to` — the same text with one stretch changed,
 /// as another device's edit merged in changes it. The stretch that is new takes the setting
-/// of what is just before it.
+/// of what is just before it; at the start of a line, the setting of that line.
+///
+/// A line Return makes takes what Notes gives a new line ([`new_line`]): Return at the end of a
+/// Title, Heading or Subheading gives Body, and a new checklist item is unticked. Return in the
+/// middle of a line keeps both halves as they were.
 #[must_use]
 pub fn carry_runs(from: &str, runs: &[Run], to: &str) -> Vec<Run> {
     // No formatting to carry (a note emptied, say): `to` is plain text, one run over it. Laid
@@ -1684,33 +1654,76 @@ pub fn carry_runs(from: &str, runs: &[Run], to: &str) -> Vec<Run> {
     if at + removed > each.len() {
         return Vec::new();
     }
-    let fill = if at > 0 {
-        each[at - 1]
+    const NEWLINE: u16 = b'\n' as u16;
+    let units: Vec<u16> = to.encode_utf16().collect();
+    // What is typed takes the setting of the character before it. At the start of a line it
+    // takes that line's own (an empty line's is its newline), never an attachment's; on the empty
+    // last line, which has none, the line before's as a new line takes it.
+    let own = each
+        .get(at + removed)
+        .copied()
+        .filter(|&i| runs.get(i).is_some_and(|r| r.attachment.is_none()));
+    let (fill, fill_new) = if at == 0 {
+        (each.get(at + removed).copied().unwrap_or(0), false)
+    } else if units.get(at - 1) == Some(&NEWLINE) {
+        own.map_or((each[at - 1], true), |i| (i, false))
     } else {
-        each.get(at + removed).copied().unwrap_or(0)
+        (each[at - 1], false)
     };
     let mut next: Vec<usize> = each[..at].to_vec();
     next.extend(std::iter::repeat_n(fill, inserted));
     next.extend_from_slice(&each[at + removed..]);
+    let mut new: Vec<bool> = vec![false; next.len()];
+    new[at..at + inserted].fill(fill_new);
+    // Each line a newline typed here starts, when it holds nothing that was there before but its
+    // break: a new line, newline included. Units past `next` (runs short of `to`) are left.
+    let end = at + inserted;
+    for k in at..end {
+        if units.get(k) != Some(&NEWLINE) {
+            continue;
+        }
+        let line_end = units[k + 1..]
+            .iter()
+            .position(|&u| u == NEWLINE)
+            .map_or(units.len(), |p| k + 2 + p);
+        if line_end <= end || units.get(end) == Some(&NEWLINE) {
+            let stop = line_end.min(new.len());
+            if k + 1 < stop {
+                new[k + 1..stop].fill(true);
+            }
+        }
+    }
     let mut out: Vec<Run> = Vec::new();
-    for i in next {
+    for (i, fresh) in next.into_iter().zip(new) {
+        let run = runs.get(i).cloned().unwrap_or_default();
+        let run = if fresh { new_line(run) } else { run };
         match out.last_mut() {
             Some(last)
                 if *last
                     == Run {
                         length: last.length,
-                        ..runs.get(i).cloned().unwrap_or_default()
+                        ..run.clone()
                     } =>
             {
                 last.length += 1
             }
-            _ => out.push(Run {
-                length: 1,
-                ..runs.get(i).cloned().unwrap_or_default()
-            }),
+            _ => out.push(Run { length: 1, ..run }),
         }
     }
     out
+}
+
+/// The setting Notes gives a new line made after one set as `run`: Body after a Title, Heading
+/// or Subheading; an unticked item after a checklist item, ticked or not. Lists, quotes, marks
+/// and the rest go on as they are.
+fn new_line(mut run: Run) -> Run {
+    if matches!(run.style, Some(0..=2)) {
+        run.style = None;
+    }
+    if run.checked == Some(true) {
+        run.checked = Some(false);
+    }
+    run
 }
 
 /// [`set_paragraph`] over the base64 a CloudKit field carries, gzipped as Apple sends it.
@@ -1961,14 +1974,6 @@ pub fn debug_run_length(run: &[u8]) -> u64 {
     run_length(run)
 }
 
-/// The merge graph of a note document, for looking at one that will not edit.
-#[must_use]
-pub fn debug_merge_graph(original: &[u8]) -> Vec<String> {
-    inflate(original)
-        .and_then(|plain| field_at(&plain, &TEXT_PATH[..2]).map(crate::topotext::debug_graph))
-        .unwrap_or_default()
-}
-
 /// Why [`is_rewritable`] says what it says, for looking at a note that will not edit.
 #[must_use]
 pub fn debug_rewritable(original: &[u8]) -> String {
@@ -2179,6 +2184,134 @@ pub struct Run {
     /// on a phone: 1 on every quoted line).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quote: bool,
+    /// On a title, heading or subheading: the paragraph's own id (paragraph field 9), which a
+    /// link to that section names (`applenotes://showNote?identifier=…&paragraphID=…`). Never
+    /// part of how the text is set: [`without_sections`] takes it off before formatting is
+    /// compared, and [`put_sections`] alone writes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+}
+
+/// Whether a paragraph style is one a link can go to: title, heading, subheading.
+fn is_section(style: Option<u64>) -> bool {
+    matches!(style, Some(0..=2))
+}
+
+/// `runs` as formatting alone, with no section's id on them.
+#[must_use]
+pub fn without_sections(runs: &[Run]) -> Vec<Run> {
+    let mut runs = runs.to_vec();
+    for r in &mut runs {
+        r.section = None;
+    }
+    runs
+}
+
+/// Each line of `text` without its break, and where it starts in UTF-16 units.
+fn lines_of(text: &str) -> Vec<(u64, &str)> {
+    let mut at = 0;
+    text.split('\n')
+        .map(|line| {
+            let start = at;
+            at += line.encode_utf16().count() as u64 + 1;
+            (start, line)
+        })
+        .collect()
+}
+
+/// `sections` of `from`, found again in `to`, the same text with another device's edits merged
+/// in: each on the line with its words nearest to where it was moved. One whose words are not
+/// there is left out, so a line added beside it never takes its id.
+#[must_use]
+pub fn sections_carried(
+    from: &str,
+    sections: &[(u64, uuid::Uuid)],
+    to: &str,
+) -> Vec<(u64, uuid::Uuid)> {
+    let (at, removed, inserted) = utf16_change(from, to);
+    let (was, now) = (lines_of(from), lines_of(to));
+    let mut out: Vec<(u64, uuid::Uuid)> = sections
+        .iter()
+        .filter_map(|&(start, id)| {
+            let (_, words) = was.iter().find(|(s, _)| *s == start)?;
+            let moved = if start >= at + removed {
+                start - removed + inserted
+            } else {
+                start
+            };
+            now.iter()
+                .filter(|(_, line)| line == words)
+                .min_by_key(|(s, _)| s.abs_diff(moved))
+                .map(|&(s, _)| (s, id))
+        })
+        .collect();
+    out.dedup_by_key(|(s, _)| *s);
+    out
+}
+
+/// Where each section of `text` starts, in UTF-16 units, and the id it carries. A line is the
+/// section its first character says it is, as Notes has it; an id two lines carry (a heading
+/// split in two) is the first one's, and never a blank line's: Return before a heading leaves
+/// its words, and what links to it, on the line below.
+#[must_use]
+pub fn sections_of(text: &str, runs: &[Run]) -> Vec<(u64, uuid::Uuid)> {
+    let starts = lines_of(text)
+        .into_iter()
+        .filter(|(_, line)| !line.is_empty());
+    let mut out: Vec<(u64, uuid::Uuid)> = Vec::new();
+    let mut runs = runs.iter();
+    let (mut run, mut end) = (None, 0u64);
+    for (start, _) in starts {
+        while end <= start {
+            let Some(next) = runs.next() else { return out };
+            end += next.length;
+            run = Some(next);
+        }
+        let id = run
+            .filter(|r| is_section(r.style))
+            .and_then(|r| uuid::Uuid::parse_str(r.section.as_deref()?).ok());
+        if let Some(id) = id.filter(|id| out.iter().all(|(_, had)| had != id)) {
+            out.push((start, id));
+        }
+    }
+    out
+}
+
+/// The document with each of `sections` ([`sections_of`]) carrying its id: only a line that is
+/// a section there and has another id, or none, is touched, and nothing of it but the id.
+#[must_use]
+pub fn put_sections(document: &str, sections: &[(u64, uuid::Uuid)]) -> Option<String> {
+    let text = stored_text_from_base64(document)?;
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let runs = runs_from_base64(document);
+    let has = sections_of(&text, &runs);
+    let mut raw = B64.decode(document.trim()).ok()?;
+    let mut changed = false;
+    for &(start, id) in sections {
+        let at = usize::try_from(start).ok()?;
+        let line_starts = at == 0 || units.get(at - 1) == Some(&u16::from(b'\n'));
+        let mut end = 0;
+        let style = runs.iter().find(|r| {
+            end += r.length;
+            start < end
+        });
+        if !line_starts || has.contains(&(start, id)) || !style.is_some_and(|r| is_section(r.style))
+        {
+            continue;
+        }
+        raw = gzip(&set_paragraph(
+            &raw,
+            start,
+            ParagraphChange::Section(id),
+            None,
+        )?);
+        changed = true;
+    }
+    Some(if changed {
+        B64.encode(raw)
+    } else {
+        document.to_string()
+    })
 }
 
 /// Every run of a note document, in order. Empty for anything that is not one.
@@ -2308,6 +2441,9 @@ fn parse_run(bytes: &[u8]) -> Option<Run> {
             _ => reader.skip(wire)?,
         }
     }
+    if !is_section(run.style) {
+        run.section = None;
+    }
     Some(run)
 }
 
@@ -2321,6 +2457,12 @@ fn parse_paragraph(bytes: &[u8], run: &mut Run) -> Option<()> {
             (4, WIRE_VARINT) => run.indent = reader.varint()?,
             (7, WIRE_VARINT) => run.start = Some(reader.varint()?).filter(|&n| n != 1),
             (8, WIRE_VARINT) => run.quote = reader.varint()? != 0,
+            (9, WIRE_LEN) => {
+                let n = usize::try_from(reader.varint()?).ok()?;
+                run.section = uuid::Uuid::from_slice(reader.take(n)?)
+                    .ok()
+                    .map(|id| id.to_string().to_uppercase());
+            }
             (5, WIRE_LEN) => {
                 let n = usize::try_from(reader.varint()?).ok()?;
                 let mut item = Reader::new(reader.take(n)?);
@@ -2521,7 +2663,7 @@ mod tests {
     /// those notes render as empty, which reads as data loss rather than a decoder gap.
     #[test]
     fn reads_a_zlib_document_as_well_as_gzip() {
-        let text = "🔴 UNIT 2: STATIC & DYNAMIC SOFTWARE TESTING";
+        let text = "🔴 BED 2: TOMATOES & BASIL ALONG THE FENCES";
         assert_eq!(
             text_from_bytes(&zlib(&document(text))).as_deref(),
             Some(text)
@@ -3718,6 +3860,108 @@ mod run_tests {
             out.iter().map(|r| (r.length, r.bold)).collect::<Vec<_>>(),
             [(5, true), (4, false)]
         );
+    }
+
+    /// Each unit's (style, checked) in `runs`, for reading what a line was given.
+    fn each_unit(runs: &[Run]) -> Vec<(Option<u64>, Option<bool>)> {
+        runs.iter()
+            .flat_map(|r| std::iter::repeat_n((r.style, r.checked), r.length as usize))
+            .collect()
+    }
+
+    #[test]
+    fn return_after_a_title_or_heading_makes_body() {
+        for heading in [0, 1, 2] {
+            let set = Run {
+                style: Some(heading),
+                ..body(6)
+            };
+            // Return at the end of the last line, then a word typed on the new one.
+            let returned = carry_runs(
+                "Hello",
+                &[Run {
+                    length: 5,
+                    ..set.clone()
+                }],
+                "Hello\n",
+            );
+            let typed = carry_runs("Hello\n", &returned, "Hello\nWorld");
+            let lines = each_unit(&typed);
+            assert!(lines[..6].iter().all(|u| u.0 == Some(heading)));
+            assert!(lines[6..].iter().all(|u| u.0.is_none()));
+            // The same in the middle of a note, and typed in one save.
+            let runs = [set.clone(), body(4)];
+            let returned = carry_runs("Hello\nNext", &runs, "Hello\n\nNext");
+            assert_eq!(each_unit(&returned)[6], (None, None));
+            let typed = carry_runs("Hello\n\nNext", &returned, "Hello\nWorld\nNext");
+            let at_once = carry_runs("Hello\nNext", &runs, "Hello\nWorld\nNext");
+            assert_eq!(typed, at_once);
+            let lines = each_unit(&typed);
+            assert!(lines[..6].iter().all(|u| u.0 == Some(heading)));
+            assert!(lines[6..].iter().all(|u| u.0.is_none()));
+        }
+        // Return in the middle of a Title keeps both halves Title.
+        let split = carry_runs(
+            "Hello",
+            &[Run {
+                style: Some(0),
+                ..body(5)
+            }],
+            "Hel\nlo",
+        );
+        assert!(each_unit(&split).iter().all(|u| u.0 == Some(0)));
+        // Lists go on.
+        let item = Run {
+            style: Some(100),
+            ..body(4)
+        };
+        let returned = carry_runs("Milk", std::slice::from_ref(&item), "Milk\nEggs");
+        assert!(each_unit(&returned).iter().all(|u| u.0 == Some(100)));
+    }
+
+    #[test]
+    fn a_new_checklist_item_is_unticked() {
+        let done = Run {
+            style: Some(103),
+            checked: Some(true),
+            ..body(4)
+        };
+        let returned = carry_runs("Milk", std::slice::from_ref(&done), "Milk\n");
+        assert_eq!(each_unit(&returned)[4], (Some(103), Some(true)));
+        let typed = carry_runs("Milk\n", &returned, "Milk\nEggs");
+        assert_eq!(each_unit(&typed)[5..], [(Some(103), Some(false)); 4]);
+        // In the middle of a list: the item's break stays ticked, the new item's is not.
+        let runs = [
+            Run {
+                length: 5,
+                ..done.clone()
+            },
+            Run {
+                length: 4,
+                checked: Some(false),
+                ..done.clone()
+            },
+        ];
+        let returned = carry_runs("Milk\nTea\n", &runs, "Milk\n\nTea\n");
+        let units = each_unit(&returned);
+        assert_eq!(units[4], (Some(103), Some(true)));
+        assert_eq!(units[5], (Some(103), Some(false)));
+        let typed = carry_runs("Milk\n\nTea\n", &returned, "Milk\nEggs\nTea\n");
+        assert_eq!(each_unit(&typed)[5..10], [(Some(103), Some(false)); 5]);
+        assert_eq!(typed, carry_runs("Milk\nTea\n", &runs, "Milk\nEggs\nTea\n"));
+    }
+
+    #[test]
+    fn typing_at_the_start_of_a_line_takes_that_lines_setting() {
+        let runs = [
+            Run {
+                style: Some(0),
+                ..body(6)
+            },
+            body(5),
+        ];
+        let typed = carry_runs("Hello\nWorld", &runs, "Hello\nA World");
+        assert!(each_unit(&typed)[6..].iter().all(|u| u.0.is_none()));
     }
 
     #[test]

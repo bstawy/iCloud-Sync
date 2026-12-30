@@ -3,36 +3,19 @@ package io.github.yashwanthkamireddi.skykeep.ui
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import io.github.yashwanthkamireddi.skykeep.ui.shell.Tab
 
 /**
  * Each app's own launcher entry (the activity-aliases in AndroidManifest.xml) names its app in
- * this meta-data; MainActivity reads it from the entry that opened it.
+ * this meta-data; MainActivity reads it from the entry that opened it. Upstream removed the
+ * per-app entries in v0.3.0; iCloud Sync keeps them as fork-only code, with iCloud Sync's own
+ * icons on every entry.
  */
 const val LAUNCHER_APP = "io.github.yashwanthkamireddi.skykeep.APP"
 
 /**
- * One opening from an app's launcher entry or a launcher shortcut; [id] tells two taps on the
- * same one apart. [ask]: what a shortcut asks of the app once it is open.
- */
-data class AppLaunch(val app: String, val id: Long = System.nanoTime(), val ask: NotesAsk? = null)
-
-/** What a launcher shortcut asks of Notes. */
-enum class NotesAsk { NewNote, Search }
-
-/** The actions of the launcher shortcuts that open MainActivity (res/xml/shortcuts.xml). */
-const val SHORTCUT_NEW_NOTE = "io.github.yashwanthkamireddi.skykeep.NEW_NOTE"
-const val SHORTCUT_SEARCH_NOTES = "io.github.yashwanthkamireddi.skykeep.SEARCH_NOTES"
-
-/** Long-press the icon › New Note or Search: Notes, with a new note open or its search field ready. */
-internal fun shortcutLaunch(action: String?): AppLaunch? = when (action) {
-  SHORTCUT_NEW_NOTE -> AppLaunch("notes", ask = NotesAsk.NewNote)
-  SHORTCUT_SEARCH_NOTES -> AppLaunch("notes", ask = NotesAsk.Search)
-  else -> null
-}
-
-/**
- * The tab an app's launcher entry opens: its meta-data value to the tab. Nothing (Skykeep's own
- * entry, or a value no tab has) leaves Skykeep where the person last was.
+ * The tab an app's launcher entry opens: its meta-data value to the tab. Nothing (iCloud Sync's
+ * own entry, or a value no tab has) leaves iCloud Sync where the person last was.
  */
 internal fun tabFor(app: String?): Tab? = when (app) {
   "reminders" -> Tab.Reminders
@@ -43,8 +26,8 @@ internal fun tabFor(app: String?): Tab? = when (app) {
 }
 
 /**
- * Settings › Show each app in the app drawer (Discussion #709): on, the drawer has Skykeep and
- * each app's own entry; off, only Skykeep, every app still inside it as a tab. The entries'
+ * Account › Settings › Show each app in the app drawer: on, the drawer has iCloud Sync and
+ * each app's own entry; off, only iCloud Sync, every app still inside it as a tab. The entries'
  * enabled state is Android's own and the only record of the choice, so nothing else is kept.
  * MainActivity is never touched, and the long-press shortcuts and widgets open it by name, so
  * they work either way. A home-screen icon of an entry goes with it, as the launcher removes it.
@@ -61,7 +44,7 @@ internal object LauncherEntries {
     context.packageManager.getComponentEnabledSetting(it) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
   }
 
-  /** DEFAULT rather than ENABLED when shown: back to the manifest's own, as if never changed. Skykeep keeps running. */
+  /** DEFAULT rather than ENABLED when shown: back to the manifest's own, as if never changed. iCloud Sync keeps running. */
   fun show(context: Context, on: Boolean) {
     val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
     for (c in components(context)) context.packageManager.setComponentEnabledSetting(c, state, PackageManager.DONT_KILL_APP)

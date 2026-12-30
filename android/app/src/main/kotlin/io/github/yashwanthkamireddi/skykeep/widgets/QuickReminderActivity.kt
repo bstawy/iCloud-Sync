@@ -1,5 +1,6 @@
 package io.github.yashwanthkamireddi.skykeep.widgets
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -77,6 +78,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.quince_mobile.REdit
 import uniffi.quince_mobile.RList
+import io.github.yashwanthkamireddi.skykeep.ui.reminders.QuickDay
+import io.github.yashwanthkamireddi.skykeep.ui.reminders.label
 
 /**
  * Translucent Material 3 bottom-sheet overlay launched from home screen widgets (`+` button):
@@ -122,18 +125,21 @@ private fun QuickReminderSheet(
   var lists by remember { mutableStateOf<List<RList>>(emptyList()) }
   var selectedList by remember { mutableStateOf<RList?>(null) }
 
-  var title by remember { mutableStateOf("") }
-  var showNotes by remember { mutableStateOf(false) }
-  var notes by remember { mutableStateOf("") }
-  var dueDate by remember { mutableStateOf(if (defaultToday) today else null) }
-  var dueTime by remember { mutableStateOf<LocalTime?>(null) }
-  var flagged by remember { mutableStateOf(false) }
+  var listGuid by rememberSaveable { mutableStateOf(initialListGuid) }
+  var title by rememberSaveable { mutableStateOf("") }
+  var showNotes by rememberSaveable { mutableStateOf(false) }
+  var notes by rememberSaveable { mutableStateOf("") }
+  var dueDate by rememberSaveable { mutableStateOf(if (defaultToday) today else null) }
+  var dueTime by rememberSaveable { mutableStateOf<LocalTime?>(null) }
+  var flagged by rememberSaveable { mutableStateOf(false) }
 
   var showListMenu by remember { mutableStateOf(false) }
   var pickDate by remember { mutableStateOf(false) }
   var pickTime by remember { mutableStateOf(false) }
   var saving by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
+  // Answered or not, the sheet closes; the reminder is already saved.
+  val notify = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { onDone() }
 
   LaunchedEffect(Unit) {
     val result = withContext(Dispatchers.IO) {
@@ -143,7 +149,7 @@ private fun QuickReminderSheet(
     }
     signedIn = result.first
     lists = result.second
-    selectedList = lists.firstOrNull { it.guid == initialListGuid } ?: lists.firstOrNull()
+    selectedList = lists.firstOrNull { it.guid == listGuid } ?: lists.firstOrNull()
     loading = false
   }
 
@@ -187,7 +193,13 @@ private fun QuickReminderSheet(
         }
       }
       saving = false
-      result.onSuccess { onDone() }.onFailure {
+      result.onSuccess {
+        // Alerts asked for the first time a reminder gets a date, when an alert is what is being set up.
+        if (dueDate != null && io.github.yashwanthkamireddi.skykeep.ui.notifyNeeded(context)) {
+          io.github.yashwanthkamireddi.skykeep.ui.notifyAsked = true
+          notify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else onDone()
+      }.onFailure {
         error = (it as? uniffi.quince_mobile.EngineException.Failed)?.reason ?: context.getString(R.string.widget_save_failed)
       }
     }
@@ -315,7 +327,7 @@ private fun QuickReminderSheet(
                       leadingIcon = { Box(Modifier.size(12.dp).background(parseHexColour(l.colour), CircleShape)) },
                       text = { Text(l.title) },
                       onClick = {
-                        selectedList = l
+                        selectedList = l; listGuid = l.guid
                         showListMenu = false
                       },
                     )
@@ -323,33 +335,26 @@ private fun QuickReminderSheet(
                 }
               }
 
-              FilterChip(
-                selected = dueDate == today && dueTime == null,
-                onClick = {
-                  if (dueDate == today && dueTime == null) dueDate = null
-                  else {
-                    dueDate = today
-                    dueTime = null
-                  }
-                },
-                label = { Text(stringResource(R.string.day_today)) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_today), contentDescription = null, modifier = Modifier.size(16.dp)) },
-              )
+              // A day in one tap, as the iPhone's quick toolbar offers them: Today, Tomorrow,
+              // This Weekend, Next Week (two that fall on the same day show once).
+              for (q in QuickDay.entries) {
+                val d = q.from(today)
+                if (QuickDay.entries.takeWhile { it != q }.any { it.from(today) == d }) continue
+                FilterChip(
+                  selected = dueDate == d && dueTime == null,
+                  onClick = {
+                    if (dueDate == d && dueTime == null) dueDate = null
+                    else {
+                      dueDate = d
+                      dueTime = null
+                    }
+                  },
+                  label = { Text(stringResource(q.label)) },
+                  leadingIcon = if (q == QuickDay.Today) ({ Icon(painterResource(R.drawable.ic_today), contentDescription = null, modifier = Modifier.size(16.dp)) }) else null,
+                )
+              }
 
-              FilterChip(
-                selected = dueDate == today.plusDays(1) && dueTime == null,
-                onClick = {
-                  val tmrw = today.plusDays(1)
-                  if (dueDate == tmrw && dueTime == null) dueDate = null
-                  else {
-                    dueDate = tmrw
-                    dueTime = null
-                  }
-                },
-                label = { Text(stringResource(R.string.day_tomorrow)) },
-              )
-
-              val customDateSelected = dueDate != null && (dueTime != null || (dueDate != today && dueDate != today.plusDays(1)))
+              val customDateSelected = dueDate != null && (dueTime != null || QuickDay.entries.none { it.from(today) == dueDate })
               val dateLabel = if (dueDate != null) {
                 val dayFmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT)
                 val timeFmt = Clock.time(androidx.compose.ui.platform.LocalContext.current)
@@ -456,3 +461,4 @@ private fun QuickReminderSheet(
     }
   }
 }
+

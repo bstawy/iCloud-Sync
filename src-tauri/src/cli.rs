@@ -56,11 +56,19 @@ pub fn answer(args: &[String]) -> Option<i32> {
             return Some(ASKED_WRONGLY);
         }
     };
+    // Signed out, the copy kept here is its owner's, for when they sign in again.
+    if library.signed_out() {
+        eprintln!("skykeep: Nobody is signed in. Open iCloud Sync and sign in first.");
+        return Some(NO_LIBRARY);
+    }
     let now = jiff::Timestamp::now().as_second();
     let read = read(&library, asked, args, now);
     Some(match read {
         Ok(json) => {
-            println!("{json}");
+            // Not `println!`, which panics when who reads it has had enough (`| head -1`): that
+            // was written down as Skykeep failing to start.
+            use std::io::Write;
+            let _ = writeln!(std::io::stdout(), "{json}");
             0
         }
         Err(why) => {
@@ -194,11 +202,11 @@ pub(crate) fn read(
     json.map_err(|e| e.to_string())
 }
 
-/// How many days of events may be asked for at once (`--events --days`, the bus's `Events`).
+/// How many days of events may be asked for at once (`--events --days`).
 pub(crate) const DAYS: std::ops::RangeInclusive<i64> = 1..=366;
 
-// The answers other programs read, one function each, so every way of asking (this command
-// line, the session bus in today_bus.rs) writes the very same JSON and never a second shape.
+// The answers other programs read, one function each, so every answer of the same kind has the
+// same JSON shape.
 
 /// `--reminder-lists`: the lists in use.
 pub(crate) fn reminder_lists(library: &Library) -> Result<String, String> {

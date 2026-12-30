@@ -14,7 +14,7 @@
 //! still being prepared (icloud-photos-sync#1181), or while the backup folder isn't there.
 
 use crate::backup::Host;
-use quince_core::backup::{Copied, LIVE, ORIGINAL};
+use quince_core::backup::{Copied, LIVE, ORIGINAL, SECOND};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -80,9 +80,11 @@ pub enum Verdict {
     NotSame,
 }
 
-/// Apple's files for a photo that the backup must hold, by the backup's part name.
-const PARTS: [(&str, &str); 2] = [
+/// Apple's files for a photo that the backup must hold, by the backup's part name. The second is
+/// a camera's RAW beside its JPEG: not looked at, it was freed from iCloud with no copy anywhere.
+const PARTS: [(&str, &str); 3] = [
     (ORIGINAL, "resOriginalRes"),
+    (SECOND, "resOriginalAltRes"),
     (LIVE, "resOriginalVidComplRes"),
 ];
 
@@ -250,18 +252,23 @@ async fn run_inner<H: Host>(host: &H, ids: Vec<String>) -> Result<(), String> {
         })
         .await
         .map_err(|e| e.to_string())?;
-        let free: Vec<String> = judged
-            .iter()
-            .filter(|(_, v)| *v == Some(Verdict::Free))
-            .map(|(p, _)| p.id.clone())
-            .collect();
-        let free_bytes: i64 = judged
-            .iter()
-            .filter(|(_, v)| *v == Some(Verdict::Free))
-            .map(|(p, _)| p.size.unwrap_or(0) + p.live_size.unwrap_or(0))
-            .sum();
+        let mut library = host.library().lock().await;
+        // And once more now, with nothing able to change in between: reading a batch of films back
+        // from the drive takes minutes, in which one may be favourited or hidden.
+        let mut free: Vec<String> = Vec::new();
+        let mut free_bytes = 0i64;
+        for (p, _) in judged.iter().filter(|(_, v)| *v == Some(Verdict::Free)) {
+            let shared = library
+                .photo_zone(&p.id)
+                .map_err(|e| e.to_string())?
+                .is_some();
+            let now = library.photo(&p.id).map_err(|e| e.to_string())?;
+            if now.is_some_and(|now| still_may_leave(&now, shared)) {
+                free.push(p.id.clone());
+                free_bytes += p.size.unwrap_or(0) + p.live_size.unwrap_or(0);
+            }
+        }
         if !free.is_empty() {
-            let mut library = host.library().lock().await;
             library
                 .free_up_remember(&free, jiff::Timestamp::now().as_second())
                 .map_err(|e| e.to_string())?;
@@ -272,6 +279,7 @@ async fn run_inner<H: Host>(host: &H, ids: Vec<String>) -> Result<(), String> {
                 true,
             )?;
         }
+        drop(library);
         host.send_changes();
         if let Ok(mut p) = NOW.lock() {
             p.checked += batch.len() as u64;
@@ -286,7 +294,8 @@ async fn run_inner<H: Host>(host: &H, ids: Vec<String>) -> Result<(), String> {
                 }
             }
             // Asked for but no longer in the library, or no longer one that may leave.
-            p.gone += (batch.len() - judged.len()) as u64;
+            let judged_free = judged.iter().filter(|(_, v)| *v == Some(Verdict::Free));
+            p.gone += (batch.len() - judged.len() + judged_free.count() - free.len()) as u64;
         }
         host.tell(crate::backup::status(host).await);
     }
@@ -411,12 +420,18 @@ pub async fn drive_plan<H: Host>(host: &H) -> Result<DrivePlan, String> {
     Ok(DrivePlan { items, stays })
 }
 
-/// The backup folder, when it is there and marked as the backup.
+/// The backup folder, when it is there, marked as the backup, and not in iCloud itself (set
+/// there before that was refused, or the iCloud folder moved over it since).
 async fn backup_folder<H: Host>(host: &H) -> Result<std::path::PathBuf, String> {
-    crate::backup::folder(host)
+    let folder = crate::backup::folder(host)
         .await
         .filter(|f| f.join(crate::backup::MARKER).is_file())
-        .ok_or_else(|| "The backup folder isn't there. Connect its drive, then try again.".into())
+        .ok_or("The backup folder isn't there. Connect its drive, then try again.")?;
+    let synced = host.synced(&*host.library().lock().await);
+    if crate::export::in_icloud(&folder, &synced) {
+        return Err("The backup folder is in iCloud, so what it holds is only in iCloud. Choose another folder for the backup first.".into());
+    }
+    Ok(folder)
 }
 
 /// Moves `ids` (iCloud Drive files from [`drive_plan`]) to Recently Deleted, each only once its
@@ -680,6 +695,14 @@ mod tests {
             judge(&dir, &both, &unedited, &master(still, None)),
             Verdict::Free
         );
+        // A camera's RAW beside its JPEG: with the JPEG alone in the backup it stays, with both
+        // it may leave.
+        let mut pair = master(still, None);
+        pair["fields"]["resOriginalAltRes"] =
+            json!({ "value": { "size": video.0, "fileChecksum": video.1 } });
+        assert_eq!(judge(&dir, &both, &plain, &pair), Verdict::NotSame);
+        let whole = [both[0].clone(), copy(SECOND, "a.mov", 0)];
+        assert_eq!(judge(&dir, &whole, &plain, &pair), Verdict::Free);
         // Edited on a device.
         let edited = json!({ "fields": { "adjustmentType": { "value": "com.apple.photo" } } });
         assert_eq!(

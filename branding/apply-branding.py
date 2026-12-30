@@ -64,12 +64,29 @@ def icons():
     # Notification icons, as the alert code embeds them (256px).
     save_png(main, ROOT / "src-tauri/icons/notify.png", 256)
     save_png(main, ROOT / "src-tauri/icons/notify-send.png", 256)
-    # The main app's own mark, as Mark.tsx shows it (512px). The old
-    # "Sk" mark is gone; rename() below updates the import.
-    save_png(main, ROOT / "src/assets/icloud-sync-mark.png", 512)
-    old_mark = ROOT / "src/assets/skykeep-mark.png"
-    if old_mark.exists():
-        old_mark.unlink()
+    # The main app's own mark, as Mark.tsx shows it: 100px at 1x, with the
+    # 2x/3x densities upstream added in v0.5.0. The old "Sk" mark is gone;
+    # rename() below updates the imports.
+    save_png(main, ROOT / "src/assets/icloud-sync-mark.png", 100)
+    save_png(main, ROOT / "src/assets/icloud-sync-mark@2x.png", 200)
+    save_png(main, ROOT / "src/assets/icloud-sync-mark@3x.png", 300)
+    for old_mark in ["skykeep-mark.png", "skykeep-mark@2x.png", "skykeep-mark@3x.png"]:
+        old = ROOT / "src/assets" / old_mark
+        if old.exists():
+            old.unlink()
+    # No upstream monochrome glyph on the main launcher icon: themed icons
+    # show iCloud Sync's own icon in colour (ic_launcher.xml has no
+    # monochrome layer in the fork).
+    for folder in ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]:
+        mono = ROOT / f"android/app/src/main/res/mipmap-{folder}/ic_launcher_monochrome.png"
+        if mono.exists():
+            mono.unlink()
+    # Upstream's icon masters and the README's icons are iCloud Sync's too:
+    # no Skykeep artwork anywhere in the fork.
+    save_png(main, ROOT / "packaging/icons/masters/logo.png", 1024)
+    save_png(main, ROOT / "packaging/icons/masters/logo-bare.png", 1024)
+    save_png(main, ROOT / "packaging/icons/masters/send.png", 1024)
+    save_png(main, ROOT / "docs/media/icons/logo.png", 192)
     save_png(main, ROOT / "packaging/icons/skykeep-1024.png", 1024)
     for s, folder in [(108, "mdpi"), (162, "hdpi"), (216, "xhdpi"), (324, "xxhdpi"), (432, "xxxhdpi")]:
         canvas = Image.new("RGBA", (s, s), (0, 0, 0, 0))
@@ -88,6 +105,8 @@ def icons():
         save_png(im, ROOT / f"src-tauri/icons/notify-{name}.png", 256)
         # Launcher tile inside the main app's window (256px, Launcher.tsx).
         save_png(im, ROOT / f"src/assets/apps/{name}.png", 256)
+        save_png(im, ROOT / f"packaging/icons/masters/{name}.png", 1024)
+        save_png(im, ROOT / f"docs/media/icons/{name}.png", 128)
         for s in [16, 24, 32, 48, 64, 128, 256, 512]:
             save_png(im, ROOT / f"packaging/icons/apps/hicolor/{s}x{s}/apps/io.github.yashwanthkamireddi.Skykeep.{cap}.png", s)
     # Android home/onboarding/sign-in artwork (drawable-nodpi): the home rows
@@ -153,10 +172,14 @@ def rename():
     # filename, and the problem-report labels. ReportPage.kt's fact("Skykeep")
     # lookup follows the renamed facts key, so the version still reaches the
     # issue URL.
-    main_kt = ROOT / "android/app/src/main/kotlin/io/github/yashwanthkamireddi/skykeep/ui/Main.kt"
-    t = main_kt.read_text(encoding="utf-8")
+    # About lives in ui/account/About.kt since upstream's Android rebuild:
+    # its title and its source-code link are the fork's.
+    about_kt = ROOT / "android/app/src/main/kotlin/io/github/yashwanthkamireddi/skykeep/ui/account/About.kt"
+    t = about_kt.read_text(encoding="utf-8")
     t = t.replace('Text("Skykeep${version', 'Text("iCloud Sync${version')
-    main_kt.write_text(t, encoding="utf-8")
+    t = t.replace('Uri.parse("https://github.com/YashwanthKamireddi/Skykeep")',
+                  'Uri.parse("https://github.com/bstawy/iCloud-Sync")')
+    about_kt.write_text(t, encoding="utf-8")
 
     report = ROOT / "android/app/src/main/kotlin/io/github/yashwanthkamireddi/skykeep/ui/ReportPage.kt"
     t = report.read_text(encoding="utf-8")
@@ -206,8 +229,12 @@ def rename():
 
     mark = ROOT / "src/components/Mark.tsx"
     t = mark.read_text(encoding="utf-8")
-    t = t.replace('import icon from "../assets/skykeep-mark.png";',
-                  'import icon from "../assets/icloud-sync-mark.png";')
+    t = (t.replace('import icon from "../assets/skykeep-mark.png";',
+                   'import icon from "../assets/icloud-sync-mark.png";')
+          .replace('import icon2x from "../assets/skykeep-mark@2x.png";',
+                   'import icon2x from "../assets/icloud-sync-mark@2x.png";')
+          .replace('import icon3x from "../assets/skykeep-mark@3x.png";',
+                   'import icon3x from "../assets/icloud-sync-mark@3x.png";'))
     mark.write_text(t, encoding="utf-8")
     print("rename: ok")
 

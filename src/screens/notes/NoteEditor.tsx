@@ -7,7 +7,7 @@ import { keymap } from "prosemirror-keymap";
 import { baseKeymap, splitBlockAs, toggleMark, chainCommands } from "prosemirror-commands";
 import { Fragment, Slice, type Node as PMNode } from "prosemirror-model";
 import type { Run } from "./Formatted";
-import { checklistMove, fromDoc, LIST_STYLES, schema, STYLE, tableCells, toDoc } from "./rich";
+import { checklistMove, fromDoc, LIST_STYLES, schema, SECTION_STYLES, STYLE, tableCells, toDoc } from "./rich";
 import { MOVE_CHECKED_KEY } from "./model";
 import { found, numbered } from "./decorations";
 
@@ -22,7 +22,8 @@ import { api, messageOf, noteMediaSrc, type NoteAttachment } from "../../lib/ipc
 import { RowMenu, type MenuEntry } from "../../components/RowMenu";
 import { autolink, openLinkAt } from "./links";
 import { linkAt, setLink } from "./linking";
-import { LinkBox, type LinkAsk } from "./LinkBox";
+import { linkedNote, linkedSection, sectionHref } from "../../lib/links";
+import { LinkBox, type LinkAsk, type LinkSection } from "./LinkBox";
 import { composing } from "../../lib/keys";
 import { t, useI18n } from "../../lib/i18n";
 
@@ -38,6 +39,18 @@ function withoutAttachments(content: Fragment): Fragment {
     kept.push(node.isLeaf ? node : node.copy(withoutAttachments(node.content)));
   });
   return Fragment.fromArray(kept);
+}
+
+/** Pasted lines without the ids of sections still in the note: a heading cut and pasted is the
+ * same section, and links to it hold; a copy of one is a section of its own. */
+function withOwnSections(content: Fragment, doc: PMNode): Fragment {
+  const here = new Set<string>();
+  doc.forEach((node) => node.attrs.section && here.add(node.attrs.section as string));
+  const lines: PMNode[] = [];
+  content.forEach((node) =>
+    lines.push(here.has(node.attrs.section as string) ? node.type.create({ ...node.attrs, section: null }, node.content, node.marks) : node),
+  );
+  return Fragment.fromArray(lines);
 }
 
 /** Whether a piece of the note holds an attachment — a picture, a file, a table. */
@@ -57,12 +70,6 @@ const liveTables = new Map<HTMLElement, () => void>();
 export function refreshTables() {
   liveTables.forEach((read) => read());
 }
-
-/** Whether tables can be edited here. Mirrors `TABLE_CELL_WRITES` / `TABLE_LINE_WRITES` in
- * src-tauri/src/lib.rs. Cells are on: a cell written here showed once on his iPhone with no
- * conflict copy (2026-10-22). Rows and columns stay off until one is watched on a phone. */
-const TABLE_CELL_WRITES = true;
-const TABLE_LINE_WRITES = false;
 
 /** A table's right-click menu: drawn by the editor that holds the table, opened by a cell. */
 type CellMenu = { at: { x: number; y: number; alignRight: boolean }; entries: MenuEntry[] };
@@ -321,6 +328,8 @@ function attachmentView(node: PMNode) {
   // With no id (the note's formatting not read yet) there is nothing to look up: no frame.
   if (!id) dom.classList.replace("is-pending", "is-anon");
 
+  // One change at a time, each made over the last as Apple took it.
+  let writes: Promise<unknown> = Promise.resolve();
   const draw = (cells: string[][]) => {
     if (id) tableCells.set(id, cells.map((row) => [...row]));
     const table = document.createElement("table");
@@ -330,44 +339,11 @@ function attachmentView(node: PMNode) {
       row.forEach((cell, c) => {
         const td = tr.insertCell();
         const was = cell.trimEnd();
-        if (!id || !TABLE_CELL_WRITES) {
+        if (!id) {
           td.textContent = was;
           td.className = was ? "nf-cell" : "nf-cell-empty";
           return;
         }
-        // Right-click, as in Notes: a row added above or below this one.
-        td.addEventListener("contextmenu", (e) => {
-          if (!TABLE_LINE_WRITES) return;
-          e.preventDefault();
-          const add = (at: number, column = false) => () => {
-            dom.classList.add("is-saving");
-            (column ? api.noteTableAddColumn(id, at) : api.noteTableAddRow(id, at)).then(
-              (next) => { dom.classList.remove("is-saving"); draw(next); },
-              (err) => { dom.classList.remove("is-saving"); dom.title = String(err); },
-            );
-          };
-          const remove = (at: number, column: boolean) => () => {
-            dom.classList.add("is-saving");
-            api.noteTableRemove(id, at, column).then(
-              (next) => { dom.classList.remove("is-saving"); draw(next); },
-              (err) => { dom.classList.remove("is-saving"); dom.title = String(err); },
-            );
-          };
-          openCellMenu?.({
-            at: { x: e.clientX, y: e.clientY, alignRight: false },
-            entries: [
-              { label: t("notes.addRowAbove"), run: add(r) },
-              { label: t("notes.addRowBelow"), run: add(r + 1) },
-              null,
-              { label: t("notes.addColumnBefore"), run: add(c, true) },
-              { label: t("notes.addColumnAfter"), run: add(c + 1, true) },
-              null,
-              // A table keeps at least one row and one column, as Notes does.
-              ...(cells.length > 1 ? [{ label: t("notes.deleteRow"), danger: true, run: remove(r, false) }] : []),
-              ...((cells[0]?.length ?? 0) > 1 ? [{ label: t("notes.deleteColumn"), danger: true, run: remove(c, true) }] : []),
-            ],
-          });
-        });
         const field = document.createElement("div");
         field.className = "nf-cell-edit";
         field.contentEditable = "plaintext-only";
@@ -382,13 +358,15 @@ function attachmentView(node: PMNode) {
           field.classList.add("is-saving");
           const copy = tableCells.get(id);
           if (copy?.[r]) copy[r][c] = now;
-          api.noteTableSetCell(id, r, c, now).then(
+          writes = writes.then(() => api.noteTableSetCell(id, r, c, now, [cells.length, row.length, before])).then(
             () => field.classList.remove("is-saving"),
             (e) => {
               // Refused: back as Apple has it, and why.
               saved = before;
               field.textContent = before;
               if (copy?.[r]) copy[r][c] = before;
+              // Changed on another device: read again, to be seen as it is now.
+              liveTables.get(dom)?.();
               field.classList.remove("is-saving");
               field.title = String(e);
               field.classList.add("is-refused");
@@ -552,6 +530,10 @@ type Props = {
   /** The words of the search the note was opened from, marked where they fall (found.ts). */
   found?: string[];
   noteGuid?: string | null;
+  /** The section a link asked for, brought into view: a new object for each time it is asked. */
+  section?: { id: string } | null;
+  /** It is in view: coming back to the note later doesn't go there again. */
+  onSectionShown?: () => void;
 };
 
 /** Every paragraph the selection touches, with where it starts. */
@@ -657,7 +639,6 @@ function moveLines(by: 1 | -1): Command {
  * line of the same rank or higher. Only drawn: the note itself is never changed by a fold.
  * What is folded is held by where each folded line starts, carried along as the note changes.
  */
-const SECTION_STYLES: readonly number[] = [STYLE.title, STYLE.heading, STYLE.subheading];
 const rankOf = (node: PMNode): number | null => {
   const style = node.attrs.style as number | null;
   return style !== null && SECTION_STYLES.includes(style) && node.textContent.trim() ? style : null;
@@ -800,6 +781,40 @@ const sectionFold: Plugin<FoldState> = new Plugin<FoldState>({
   props: { decorations: (state): DecorationSet | undefined => sectionFold.getState(state)?.marks },
 });
 
+/** Every section folded shut around the line at `pos`, opened. */
+function unfoldAround(v: EditorView, pos: number) {
+  const ranks: { at: number; rank: number }[] = [];
+  v.state.doc.forEach((node, at) => {
+    const rank = rankOf(node);
+    if (rank !== null) ranks.push({ at, rank });
+  });
+  for (const at of sectionFold.getState(v.state)?.folded ?? []) {
+    const own = ranks.find((r) => r.at === at);
+    if (own && at < pos && !ranks.some((r) => r.at > at && r.at <= pos && r.rank <= own.rank)) {
+      v.dispatch(v.state.tr.setMeta(sectionFold, at));
+    }
+  }
+}
+
+/** The note's sections a link can go to, in order. */
+function sectionsIn(doc: PMNode): LinkSection[] {
+  const out: LinkSection[] = [];
+  doc.forEach((node, at) => {
+    const rank = rankOf(node);
+    if (rank !== null) out.push({ at, rank, title: node.textContent.trim(), id: node.attrs.section as string | null });
+  });
+  return out;
+}
+
+/** An id as Apple writes one. */
+const newId = () => {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = [...b].map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+};
+
 const parentOf = (state: EditorState) => state.selection.$from.parent;
 const inList = (state: EditorState) => LIST_STYLES.includes(parentOf(state).attrs.style);
 
@@ -817,6 +832,10 @@ const enter: Command = (state, dispatch) => {
   if (p.attrs.quote && p.content.size === 0 && state.selection.empty) {
     return toggleQuote(state, dispatch);
   }
+  // Return before a heading's words puts a blank line above it: the heading below is the section
+  // still. Anywhere else in it, the section stays with the first half.
+  const before = state.selection.$from.parentOffset === 0 && p.attrs.section;
+  const line = state.selection.$from.before();
   return splitBlockAs((node, atEnd) => {
     const style = node.attrs.style as number | null;
     if (LIST_STYLES.includes(style as number)) {
@@ -826,8 +845,8 @@ const enter: Command = (state, dispatch) => {
     if (atEnd && (style === STYLE.title || style === STYLE.heading || style === STYLE.subheading)) {
       return { type: schema.nodes.paragraph, attrs: { style: null, indent: 0, checked: null } };
     }
-    return { type: schema.nodes.paragraph, attrs: { ...node.attrs } };
-  })(state, dispatch);
+    return { type: schema.nodes.paragraph, attrs: { ...node.attrs, section: before ? node.attrs.section : null } };
+  })(state, dispatch && ((tr) => dispatch(before ? tr.setNodeAttribute(line, "section", null) : tr)));
 };
 
 /** Backspace at the very start of a list item makes it a plain line, before joining lines. */
@@ -944,15 +963,15 @@ function caretIntoLink(vw: EditorView, a: HTMLAnchorElement, href: string): bool
 }
 
 export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
-  { text, runs, editable, label, placeholder, autoFocus, onChange, onStatus, onBlur, onPastePictures, found: words, noteGuid },
+  { text, runs, editable, label, placeholder, autoFocus, onChange, onStatus, onBlur, onPastePictures, found: words, noteGuid, section, onSectionShown },
   ref,
 ) {
   const { t } = useI18n();
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
-  const callbacks = useRef({ onChange, onStatus, onBlur, onPastePictures, noteGuid });
+  const callbacks = useRef({ onChange, onStatus, onBlur, onPastePictures, onSectionShown, noteGuid });
   useLayoutEffect(() => {
-    callbacks.current = { onChange, onStatus, onBlur, onPastePictures, noteGuid };
+    callbacks.current = { onChange, onStatus, onBlur, onPastePictures, onSectionShown, noteGuid };
   });
   /** The toolbar's state as last told: told again only when something in it changed. Every
    *  move of the cursor told it anew, and the whole screen was drawn again for each. */
@@ -991,11 +1010,31 @@ export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
       within: { left: pane.left, right: pane.right, top: pane.top, bottom: pane.bottom },
       href: around?.href ?? null,
       needsText: state.selection.empty && !around,
+      sections: noteGuid ? sectionsIn(state.doc) : [],
+      section: around && noteGuid && linkedNote(around.href) === noteGuid.toUpperCase() ? linkedSection(around.href) : null,
     });
   };
   useLayoutEffect(() => {
     openLinkRef.current = openLink;
   });
+  /** Link to Section: the link put on what the box was opened for, going to that heading. One
+   *  no link has gone to yet may have no id of its own, or share one with a line split from
+   *  it: it is given one in the same step, so a single undo takes both back. */
+  const linkSection = (to: LinkSection, words: string) => {
+    const v = view.current;
+    const alike = (s: LinkSection) => (to.id ? s.id === to.id : !s.id && s.rank === to.rank && s.title === to.title);
+    const nth = linkAsk?.sections.filter(alike).findIndex((s) => s.at === to.at) ?? 0;
+    closeLink(true);
+    if (!v || !noteGuid) return;
+    // Where it is now: another device's edit may have moved it while the box was open.
+    const there = sectionsIn(v.state.doc).filter(alike)[nth];
+    if (!there) return;
+    const id = there.id ?? newId();
+    setLink(sectionHref(noteGuid, id), words || to.title)(v.state, (tr) => {
+      if (!there.id) tr.setNodeAttribute(tr.mapping.map(there.at, -1), "section", id);
+      v.dispatch(tr);
+    });
+  };
   /** The box closed: back into the note, or — clicked away elsewhere — the note left then. */
   const closeLink = (back: boolean) => {
     linking.current = false;
@@ -1013,7 +1052,22 @@ export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
       }
     }, 0);
   };
+  /** The section still to be brought into view: a note just opened has its text a moment before
+   *  its headings, so it is looked for again as they arrive, until something is typed. */
+  const wanted = useRef<string | null>(null);
+  const showSection = (behavior: ScrollBehavior) => {
+    const v = view.current;
+    if (!v || !wanted.current) return;
+    const to = sectionsIn(v.state.doc).find((s) => s.id === wanted.current);
+    if (!to) return;
+    wanted.current = null;
+    unfoldAround(v, to.at);
+    const line = v.nodeDOM(to.at);
+    if (line instanceof HTMLElement) line.scrollIntoView({ block: "start", behavior });
+    callbacks.current.onSectionShown?.();
+  };
   const report = () => {
+    wanted.current = null;
     if (later.current !== null) {
       window.clearTimeout(later.current);
       later.current = null;
@@ -1149,7 +1203,9 @@ export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
         const { $from, empty } = view.state.selection;
         const blank = empty && $from.parent.type === schema.nodes.paragraph && $from.parent.content.size === 0;
         const openStart = blank && !plain ? 0 : slice.openStart;
-        return new Slice(withoutAttachments(slice.content), openStart, slice.openEnd);
+        const content = withoutAttachments(slice.content);
+        // Dragged to another place, a heading is still here while it is dropped, and is the same one.
+        return new Slice(view.dragging?.move ? content : withOwnSections(content, view.state.doc), openStart, slice.openEnd);
       },
       // Lists typed as on the phone: "- " a dashed list, "* " a bulleted one, "1. " a numbered
       // one; in a dashed line "[ ] " or "[x] " makes it a checklist item, so "- [ ] " works
@@ -1234,8 +1290,11 @@ export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
           // A line holding a table or picture has no circle to press.
           if (line.querySelector(":scope > .nf-attachment:is(.is-table, .is-image, .is-doc, .is-drawing, .is-table-unread)")) return false;
           const box = line.getBoundingClientRect();
-          const pad = parseFloat(getComputedStyle(line).paddingInlineStart) || 0;
-          if (event.clientX - box.left > pad) return false;
+          const set = getComputedStyle(line);
+          const pad = parseFloat(set.paddingInlineStart) || 0;
+          // At the right in a line read from there.
+          const along = set.direction === "rtl" ? box.right - event.clientX : event.clientX - box.left;
+          if (along > pad) return false;
           const pos = vw.posAtDOM(line, 0) - 1;
           const node = vw.state.doc.nodeAt(pos);
           if (!node) return false;
@@ -1265,6 +1324,16 @@ export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
   useEffect(() => {
     view.current?.setProps({ editable: () => editable });
   }, [editable]);
+
+  const seen = useRef(false);
+  const goToSection = useEffectEvent(() => {
+    wanted.current = section?.id ?? null;
+    // Within the note open already, it moves there, so where it went is seen.
+    const still = !seen.current || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    seen.current = true;
+    showSection(still ? "auto" : "smooth");
+  });
+  useEffect(() => goToSection(), [section]);
 
   // The search's words, marked; a new search marks its own, and leaving it clears them.
   const wordsKey = (words ?? []).join("\u0000");
@@ -1381,6 +1450,7 @@ export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
       v.updateState(next);
       if (keep) keep(tr.mapping);
       tell(next);
+      showSection("auto");
     },
     openLink: () => openLinkRef.current(),
     focus: () => view.current?.focus(),
@@ -1416,6 +1486,7 @@ export const NoteEditor = forwardRef<EditorHandle, Props>(function NoteEditor(
             closeLink(true);
             if (v) setLink(href, words)(v.state, v.dispatch);
           }}
+          onSection={linkSection}
           onRemove={() => {
             const v = view.current;
             closeLink(true);

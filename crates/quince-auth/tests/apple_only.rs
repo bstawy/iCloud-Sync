@@ -62,7 +62,7 @@ async fn a_client_refuses_anything_but_apple_before_connecting() {
     // GitHub's release servers are the updater's own client's, never Apple's.
     for url in [
         "https://example.com/",
-        "https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/latest.json",
+        "https://github.com/bstawy/iCloud-Sync/releases/latest/download/latest.json",
         "https://release-assets.githubusercontent.com/github-production-release-asset/1/2",
         "https://objects.githubusercontent.com/x",
     ] {

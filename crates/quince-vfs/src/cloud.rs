@@ -18,6 +18,7 @@
 //! - Population is FULL (never PARTIAL, which Microsoft says is not supported), and a folder
 //!   already listed is brought up to date when the library changes, never left stale (#10871).
 
+use crate::ops::{self, Change, Done, Op, Ops};
 use crate::vacated::{same_place, stamp, Left, Vacated};
 use crate::{
     named_on, served_size_differs, transfer, Arriving, Landing, Names, Remote, Store, CHUNK, ROOT,
@@ -62,6 +63,9 @@ pub struct Provider {
     /// that replaces the file goes into the same Apple file (crate::vacated, #265). Filled by
     /// the delete and rename notices, taken from by the watcher sending changes (cloud_local).
     vacated: Arc<Vacated>,
+    /// Deletes and renames made here not yet at Apple, written down in `staging` (crate::ops):
+    /// tried until Apple has them, after a restart too, never forgotten after so many tries.
+    ops: Arc<Ops>,
 }
 
 impl Provider {
@@ -82,14 +86,60 @@ impl Provider {
             remote,
             store,
             rt,
-            staging,
             listed: Arc::default(),
             add_only: false,
             shown: std::sync::Mutex::default(),
             connected: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             vacated: Arc::default(),
+            ops: Arc::new(Ops::open(&staging)),
+            staging,
         }
     }
+
+    /// A folder renamed or moved: it and every folder in it are known where they are now, and
+    /// each is looked at again at its next change. Kept at the old place, nothing Apple added to
+    /// a renamed folder appeared in it until Skykeep started again.
+    fn folder_moved(&self, folder: &str, from: Option<&Path>, to: &Path) {
+        let moved = {
+            let mut listed = self
+                .listed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // As it was listed, and as Windows says it was: the two may be spelled differently.
+            let listed_at = listed.get(folder).cloned();
+            let mut moved = Vec::new();
+            for old in listed_at.as_deref().into_iter().chain(from) {
+                moved.extend(rehome(&mut listed, old, to));
+            }
+            moved
+        };
+        let mut shown = self
+            .shown
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for id in moved {
+            shown.remove(&id);
+        }
+    }
+}
+
+/// Every folder known at `from` or inside it, put at the same place under `to`; which they were.
+fn rehome(listed: &mut HashMap<String, PathBuf>, from: &Path, to: &Path) -> Vec<String> {
+    if from == to {
+        return Vec::new();
+    }
+    let mut moved = Vec::new();
+    for (id, path) in listed.iter_mut() {
+        if let Ok(rest) = path.strip_prefix(from) {
+            *path = if rest.as_os_str().is_empty() {
+                to.to_path_buf()
+            } else {
+                to.join(rest)
+            };
+            moved.push(id.clone());
+        }
+    }
+    moved
 }
 
 /// The folder, connected: its requests come in until it is dropped.
@@ -103,6 +153,9 @@ pub struct CloudFolder {
     watcher: Option<std::thread::JoinHandle<()>>,
     /// The guard keeping room on the disk (crate::room), stopped with the watcher.
     room: Option<std::thread::JoinHandle<()>>,
+    /// All of it kept on this PC (crate::cloud_keep), and what brings it down.
+    keep_all: Arc<std::sync::atomic::AtomicBool>,
+    keeping: Arc<crate::keeping::Runner>,
     stop: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -117,6 +170,9 @@ impl Drop for CloudFolder {
     fn drop(&mut self) {
         // The watcher first: told to stop, and woken from its wait for changes.
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.keep_all
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.keeping.stop();
         if let Some(watcher) = self.watcher.take() {
             use std::os::windows::io::AsRawHandle;
             // SAFETY: the thread's own handle, alive until joined.
@@ -145,6 +201,47 @@ impl Drop for CloudFolder {
 }
 
 impl CloudFolder {
+    /// All of the folder kept on this PC, or back to files coming down as they are opened (the
+    /// ones here stay until the disk needs the room).
+    pub fn keep_all(&self, on: bool) {
+        self.keep_all.store(on, std::sync::atomic::Ordering::SeqCst);
+        if let Some(all) = self.all_here() {
+            self.keeping.ask(move |runner| runner.pass(&all));
+        }
+    }
+
+    #[must_use]
+    pub fn keeps_all(&self) -> bool {
+        self.keep_all.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// How far keeping has come.
+    #[must_use]
+    pub fn progress(&self) -> crate::keeping::Progress {
+        self.keeping.progress()
+    }
+
+    /// What is kept looked over again: something changed at Apple.
+    pub fn settle(&self) {
+        if let Some(all) = self.all_here() {
+            self.keeping.look_again(move |runner| runner.pass(&all));
+        }
+    }
+
+    /// All of the folder, for a pass of keeping; `None` while it is not kept.
+    fn all_here(&self) -> Option<crate::cloud_keep::AllHere> {
+        if !self.keeps_all() {
+            return None;
+        }
+        // SAFETY: the provider lives as long as this folder; what is taken from it is its own.
+        let filler = Filler::of(unsafe { &*self.provider });
+        Some(crate::cloud_keep::AllHere {
+            filler,
+            root: self.root.clone(),
+            on: Arc::clone(&self.keep_all),
+        })
+    }
+
     /// Every folder Explorer has listed brought up to date: for a tree made of views (Photos'
     /// years, months and albums), where one change at Apple can touch any of them.
     pub fn refresh_all(&self) {
@@ -180,6 +277,12 @@ impl CloudFolder {
         else {
             return;
         };
+        // Only ever the folder it is: another one at its old place (this one renamed, a new one
+        // made under the name) would be filled with its items and emptied of its own.
+        if folder != ROOT && identity_of(&dir).is_none_or(|i| i.drivewsid != folder) {
+            crate::note_about("a folder is not where it was", &dir.display().to_string());
+            return;
+        }
         let Some(items) = provider.store.children(folder) else {
             return;
         };
@@ -202,6 +305,9 @@ impl CloudFolder {
         }
         shown.insert(folder.to_string(), print);
         drop(shown);
+        // Something left as it was (a file open in Word, held by an antivirus, still settling):
+        // the same listing brings it up to date next time, rather than reading as shown.
+        let mut left = false;
         let mut here: HashMap<String, PathBuf> = HashMap::new();
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             if let Some(item) = identity_of(&entry.path()) {
@@ -216,11 +322,13 @@ impl CloudFolder {
         for (name, item) in &named {
             let want = dir.join(name);
             // Just deleted or renamed away here, its Apple side waiting for the save it may be
-            // part of to settle: neither brought back nor renamed back meanwhile, which would
-            // undo a delete or take the name a save is about to put its new file at.
+            // part of to settle, or for Apple to take it (crate::ops): neither brought back nor
+            // renamed back meanwhile, which would undo a delete or take the name a save is about
+            // to put its new file at.
             let settling = provider
                 .vacated
-                .holds(&item.drivewsid, std::time::Instant::now());
+                .holds(&item.drivewsid, std::time::Instant::now())
+                || provider.ops.holds(&item.drivewsid);
             match here.get(&item.drivewsid) {
                 None if !want.exists() && !settling => {
                     let size = u64::try_from(item.size.unwrap_or(0)).unwrap_or(0);
@@ -231,13 +339,14 @@ impl CloudFolder {
                         CfCreatePlaceholders(&long_path(&dir), &mut one, CF_CREATE_FLAG_NONE, None)
                     };
                     if let Err(e) = created {
+                        left = true;
                         crate::note_about(
                             &format!("an item could not be added to a folder: {e}"),
                             &format!("{name} in {}", dir.display()),
                         );
                     }
                 }
-                None => {}
+                None => left |= settling,
                 Some(path) if in_sync(path) => {
                     let mut path = path.clone();
                     if path != want
@@ -245,12 +354,16 @@ impl CloudFolder {
                         && !settling
                         && std::fs::rename(&path, &want).is_ok()
                     {
+                        if item.is_container() {
+                            provider.folder_moved(&item.drivewsid, Some(&path), &want);
+                        }
                         path = want;
                     }
                     let known = identity_of(&path);
                     if known.is_some_and(|k| k.etag != item.etag || k.size != item.size) {
                         if let Err(e) = renew(&path, item) {
-                            // Open in a program now: brought up to date on the next change.
+                            // Open in a program now: brought up to date the next time round.
+                            left = true;
                             crate::note_about(
                                 &format!("an item not yet updated: {e}"),
                                 &path.display().to_string(),
@@ -266,14 +379,143 @@ impl CloudFolder {
             // unless it holds a change of ours not yet sent, or this computer sent it a moment
             // ago and the listing is behind (#593).
             if !at_apple.contains(id.as_str()) && in_sync(path) && !wrote.just_sent(id) {
-                let _ = if path.is_dir() {
-                    std::fs::remove_dir_all(path)
+                if !path.is_dir() {
+                    left |= std::fs::remove_file(path).is_err();
+                } else if all_in_sync(path) {
+                    left |= std::fs::remove_dir_all(path).is_err();
                 } else {
-                    std::fs::remove_file(path)
-                };
+                    // A folder's own in-sync mark says nothing of what is in it: a file made in
+                    // it and not sent yet is a plain file that exists nowhere else. The folder
+                    // stays, with everything in it, rather than take that file with it.
+                    crate::note_about(
+                        "a folder deleted at Apple was kept here: it holds files not sent yet",
+                        &path.display().to_string(),
+                    );
+                }
             }
         }
+        if left {
+            provider
+                .shown
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(folder);
+        }
     }
+}
+
+/// Fills a folder no program has opened yet, as `fetch_placeholders` does when one is: Windows
+/// asks for a folder's items for other programs only, never for a look by Skykeep itself, which
+/// is told the folder is empty. Its own handles on what it needs, so a pass of keeping may
+/// outlive the folder it runs for.
+pub(crate) struct Filler {
+    remote: Arc<dyn Remote>,
+    store: Arc<dyn Store>,
+    rt: tokio::runtime::Handle,
+    listed: Arc<std::sync::Mutex<HashMap<String, PathBuf>>>,
+    vacated: Arc<Vacated>,
+    ops: Arc<Ops>,
+}
+
+impl Filler {
+    fn of(provider: &Provider) -> Self {
+        Self {
+            remote: Arc::clone(&provider.remote),
+            store: Arc::clone(&provider.store),
+            rt: provider.rt.clone(),
+            listed: Arc::clone(&provider.listed),
+            vacated: Arc::clone(&provider.vacated),
+            ops: Arc::clone(&provider.ops),
+        }
+    }
+
+    /// Whether `dir` is Apple's folder and has not been filled, by this or by a program opening
+    /// it, since Skykeep started.
+    pub(crate) fn unfilled(&self, dir: &Path) -> bool {
+        identity_of(dir).is_some_and(|item| {
+            !self
+                .listed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains_key(&item.drivewsid)
+        })
+    }
+
+    /// The items of the folder at `dir` that are not in it yet put there, and the folder then
+    /// held whole, so Windows never asks for it again. Called off the runtime's threads.
+    ///
+    /// # Errors
+    /// When what is in it is not known (no answer from Apple, an item Windows refused): it is
+    /// left for Windows to ask for, and to be tried again.
+    pub(crate) fn fill(&self, dir: &Path, root: bool) -> Result<(), String> {
+        let id = if root {
+            ROOT.to_string()
+        } else {
+            identity_of(dir)
+                .ok_or("a folder that is not Apple's")?
+                .drivewsid
+        };
+        let items = match self.store.children(&id) {
+            Some(items) => items,
+            None => self
+                .rt
+                .block_on(async { tokio::time::timeout(LIST_WAIT, self.remote.list(&id)).await })
+                .map_err(|_| "Apple did not answer in time".to_string())??,
+        };
+        let now = std::time::Instant::now();
+        let missing: Vec<Placeholder> = named_on(&items, Names::Windows)
+            .into_iter()
+            // Deleted or renamed away here and not yet at Apple: never brought back.
+            .filter(|(_, i)| {
+                !self.ops.holds(&i.drivewsid) && !self.vacated.holds(&i.drivewsid, now)
+            })
+            .filter(|(name, _)| std::fs::symlink_metadata(dir.join(name)).is_err())
+            .map(|(name, item)| {
+                let size = self
+                    .rt
+                    .block_on(placeholder_size(self.remote.as_ref(), &item));
+                Placeholder::of(&name, &item, size)
+            })
+            .collect();
+        for chunk in missing.chunks(256) {
+            let mut infos: Vec<_> = chunk.iter().map(Placeholder::info).collect();
+            // SAFETY: the names and identities are alive for the call.
+            unsafe { CfCreatePlaceholders(&long_path(dir), &mut infos, CF_CREATE_FLAG_NONE, None) }
+                .map_err(|e| format!("a folder's items could not be put in it: {e}"))?;
+        }
+        self.listed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, dir.to_path_buf());
+        // The folder itself is no placeholder: a program opening it first still asks, and is
+        // answered with what is there already.
+        if !root {
+            if let Err(e) = disable_population(dir) {
+                // Asked for again when a program opens it, and answered with what is there.
+                crate::note_about(
+                    &format!("a filled folder could not be marked whole: {e}"),
+                    &dir.display().to_string(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether everything inside `dir`, all the way down, is a placeholder in sync with Apple: only
+/// then is nothing lost by deleting it. A file or folder that can't be read counts as not.
+fn all_in_sync(dir: &Path) -> bool {
+    let Ok(mut entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.all(|entry| {
+        let Ok(entry) = entry else {
+            return false;
+        };
+        let path = entry.path();
+        let synced = placeholder_state(&path).is_some_and(|(s, _)| s == CF_IN_SYNC_STATE_IN_SYNC);
+        synced && (!entry.file_type().is_ok_and(|t| t.is_dir()) || all_in_sync(&path))
+    })
 }
 
 /// What a folder's items are, in one number: their ids, names, sizes and versions.
@@ -460,11 +702,12 @@ pub fn start(root: &Path, shown: &Shown, provider: Provider) -> Result<CloudFold
             false
         }
     };
-    let (remote, staging, rt, vacated) = (
+    let (remote, staging, rt, vacated, journal) = (
         Arc::clone(&provider.remote),
         provider.staging.clone(),
         provider.rt.clone(),
         Arc::clone(&provider.vacated),
+        Arc::clone(&provider.ops),
     );
     provider
         .listed
@@ -489,6 +732,25 @@ pub fn start(root: &Path, shown: &Shown, provider: Provider) -> Result<CloudFold
                 .extend(found);
         });
     folder.shell = shell;
+    // Deletes and renames made before Skykeep last stopped and not yet at Apple: each taken up
+    // where it was, in the order made (crate::ops).
+    for (id, op) in journal.pending() {
+        let (remote, ops, vacated) = (
+            Arc::clone(&remote),
+            Arc::clone(&journal),
+            Arc::clone(&vacated),
+        );
+        let item = op.change.item().drivewsid.clone();
+        if op.change.is_delete() {
+            rt.spawn(
+                async move { delete_at_apple(remote.as_ref(), &ops, &vacated, id, false).await },
+            );
+        } else {
+            rt.spawn(
+                async move { renamed(remote.as_ref(), &ops, &vacated, (id, item), false).await },
+            );
+        }
+    }
     // What changed here while Skykeep was closed, then what changes from now on.
     // SAFETY: the provider lives as long as the folder.
     let add_only = unsafe { (*folder.provider).add_only };
@@ -503,9 +765,13 @@ pub fn start(root: &Path, shown: &Shown, provider: Provider) -> Result<CloudFold
     );
     // Files brought down here given back when the disk runs low, from the folders Windows has
     // listed only (crate::room).
+    let keep_all = Arc::clone(&folder.keep_all);
     folder.room = crate::room::guard(
         root.to_path_buf(),
         move || {
+            if keep_all.load(std::sync::atomic::Ordering::SeqCst) {
+                return Vec::new();
+            }
             looked_in
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -668,6 +934,8 @@ fn connect(root: &Path, provider: Provider) -> Result<CloudFolder, String> {
             shell: false,
             watcher: None,
             room: None,
+            keep_all: Arc::default(),
+            keeping: Arc::default(),
             stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }),
         Err(e) => {
@@ -718,6 +986,26 @@ pub fn sync_root_id(account: &str) -> Result<String, String> {
         .collect();
     let id = format!("Skykeep!{sid}!{account}");
     Ok(id.chars().take(174).collect())
+}
+
+/// Whether `root` holds files and is no cloud folder now: what an account signed out of, or the
+/// folder turned off, left as plain files. Taken up again as it is, every one of them would go
+/// up as new, into whichever account is signed in.
+#[must_use]
+pub fn left_over(root: &Path) -> bool {
+    let holds = std::fs::read_dir(root).is_ok_and(|mut d| d.next().is_some());
+    let mut info = CF_SYNC_ROOT_BASIC_INFO::default();
+    // SAFETY: the buffer is ours, and as long as said.
+    let ours = unsafe {
+        CfGetSyncRootInfoByPath(
+            &HSTRING::from(root.as_os_str()),
+            CF_SYNC_ROOT_INFO_BASIC,
+            std::ptr::from_mut(&mut info).cast(),
+            size_of::<CF_SYNC_ROOT_BASIC_INFO>() as u32,
+            None,
+        )
+    };
+    holds && ours.is_err()
 }
 
 /// Stop being the folder's provider for good: its placeholders go back to plain files the
@@ -857,7 +1145,7 @@ unsafe extern "system" fn on_fetch_data(
         }));
     });
     if caught.is_err() {
-        crate::note("a file request failed inside Skykeep; it is answered as failed");
+        crate::note("a file request failed inside iCloud Sync; it is answered as failed");
     }
 }
 
@@ -1114,24 +1402,35 @@ unsafe extern "system" fn on_fetch_placeholders(
         let Some((req, provider)) = (unsafe { request(info) }) else {
             return;
         };
-        let (remote, store, rt) = (
+        let (remote, store, rt, ops) = (
             Arc::clone(&provider.remote),
             Arc::clone(&provider.store),
             provider.rt.clone(),
+            Arc::clone(&provider.ops),
         );
         let folder = req
             .item
             .as_ref()
             .map_or(ROOT.to_string(), |i| i.drivewsid.clone());
-        provider
-            .listed
+        let listed = Arc::clone(&provider.listed);
+        let new = listed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(folder, req.path.clone());
-        rt.spawn(async move { fetch_placeholders(remote.as_ref(), store.as_ref(), req).await });
+            .insert(folder.clone(), req.path.clone())
+            .is_none();
+        rt.spawn(async move {
+            let filled = fetch_placeholders(remote.as_ref(), store.as_ref(), &ops, req).await;
+            // Not listed after all: never taken for a folder with all its files in it.
+            if !filled && new {
+                listed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&folder);
+            }
+        });
     });
     if caught.is_err() {
-        crate::note("a folder request failed inside Skykeep; it is answered as failed");
+        crate::note("a folder request failed inside iCloud Sync; it is answered as failed");
     }
 }
 
@@ -1140,13 +1439,21 @@ unsafe extern "system" fn on_fetch_placeholders(
 const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A folder's items as placeholders, from the library (from Apple first when the folder was
-/// never listed), one per call, the last marking the folder whole.
-async fn fetch_placeholders(remote: &dyn Remote, store: &dyn Store, req: Request) {
+/// never listed), one per call, the last marking the folder whole. Answers whether all of them
+/// were handed over.
+async fn fetch_placeholders(
+    remote: &dyn Remote,
+    store: &dyn Store,
+    ops: &Ops,
+    req: Request,
+) -> bool {
     let folder = req
         .item
         .as_ref()
         .map_or(ROOT.to_string(), |i| i.drivewsid.clone());
-    let items = match store.children(&folder) {
+    // The library may be busy: waited for off the runtime's own turn, where a wait panics.
+    let known = tokio::task::block_in_place(|| store.children(&folder));
+    let items = match known {
         Some(items) => items,
         // Bounded, as on Linux (fuse.rs): Windows gives up on a request after a minute, and an
         // answer that never comes left the folder failing with nothing said.
@@ -1171,14 +1478,19 @@ async fn fetch_placeholders(remote: &dyn Remote, store: &dyn Store, req: Request
                         &folder,
                     );
                 }
-                return;
+                return false;
             }
         },
     };
+    // Deleted or renamed away here and not yet at Apple (crate::ops): never brought back.
+    let items: Vec<DriveItem> = items
+        .into_iter()
+        .filter(|i| !ops.holds(&i.drivewsid))
+        .collect();
     let named = named_on(&items, Names::Windows);
     if named.is_empty() {
         mark_whole(&req, 0, &folder);
-        return;
+        return true;
     }
     // What Windows has taken so far for this request: the count a folder is marked whole at.
     let mut done: i64 = 0;
@@ -1197,7 +1509,7 @@ async fn fetch_placeholders(remote: &dyn Remote, store: &dyn Store, req: Request
             .map(|(name, item)| Placeholder::of(name, item, listed_size(item)))
             .collect();
         if send(&req, &made, &mut done, last_batch(b), &folder).is_err() {
-            return;
+            return false;
         }
     }
     let last = packages.len().saturating_sub(1);
@@ -1205,9 +1517,10 @@ async fn fetch_placeholders(remote: &dyn Remote, store: &dyn Store, req: Request
         let size = placeholder_size(remote, &item).await;
         let one = [Placeholder::of(&name, &item, size)];
         if send(&req, &one, &mut done, i == last, &folder).is_err() {
-            return;
+            return false;
         }
     }
+    true
 }
 
 /// Windows took a request back: the program listing the folder went away, or the folder was
@@ -1558,10 +1871,11 @@ unsafe extern "system" fn on_deleted(
         // since that no program read.
         let had = provider.vacated.as_read(&req.path, &item);
         provider.vacated.read_moved(&req.path, None);
-        let (remote, rt, vacated) = (
+        let (remote, rt, vacated, ops) = (
             Arc::clone(&provider.remote),
             provider.rt.clone(),
             Arc::clone(&provider.vacated),
+            Arc::clone(&provider.ops),
         );
         // Photos has no saves that replace a photo, and a folder is never saved over.
         let settles = !provider.add_only && !item.is_container();
@@ -1577,29 +1891,54 @@ unsafe extern "system" fn on_deleted(
                 std::time::Instant::now(),
             );
         }
-        rt.spawn(async move {
-            if settles {
-                tokio::time::sleep(crate::writes::SETTLE).await;
-                if !vacated.settle(&item.drivewsid, std::time::Instant::now(), Path::exists) {
-                    return;
-                }
-            }
-            // Done means gone: a delete that was undone before it was done leaves the file. And
-            // never while another file here stands for the same Apple file.
-            if req.path.exists() || held_elsewhere(&item, &[&req.path]) {
-                return;
-            }
-            for wait in [0u64, 2, 8, 30] {
-                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-                match remote.delete(&item).await {
-                    Ok(()) => return,
-                    Err(e) => {
-                        crate::note_about(&format!("deleting at Apple: {e}"), &item.drivewsid)
-                    }
-                }
-            }
-        });
+        // And on the disk, before Apple is asked: a crash, a quit or Apple out of reach for a
+        // day never brings the file back (crate::ops). Only our own file, outside the folder,
+        // is flushed here; nothing of Windows' is waited on.
+        let folder = item.parent_id.clone().unwrap_or_default();
+        let name = req
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let id = ops.record(Op::delete(item, &folder, &name).at(Some(req.path.clone()), None));
+        rt.spawn(
+            async move { delete_at_apple(remote.as_ref(), &ops, &vacated, id, settles).await },
+        );
     });
+}
+
+/// A delete written down (`on_deleted`) made at Apple: once the save it may be part of has
+/// settled (`settles`), and not at all if a new file took the name meanwhile — that file is the
+/// Apple file's new contents (crate::vacated) — nor while a file here still stands for it. Then
+/// tried until Apple has it (crate::ops), however long that takes. Taken up again at a start,
+/// where nothing settles: a file found at the path then is a save that took it.
+async fn delete_at_apple(
+    remote: &dyn Remote,
+    ops: &Ops,
+    vacated: &Vacated,
+    id: u64,
+    settles: bool,
+) {
+    let Some(op) = ops.get(id) else { return };
+    let item = op.change.item().clone();
+    if settles {
+        tokio::time::sleep(crate::writes::SETTLE).await;
+        if !vacated.settle(&item.drivewsid, std::time::Instant::now(), Path::exists) {
+            ops.finish(id);
+            return;
+        }
+    }
+    // Done means gone: a delete that was undone before it was done leaves the file. And never
+    // while another file here stands for the same Apple file.
+    if let Some(path) = &op.left {
+        if path.exists() || held_elsewhere(&item, &[path]) {
+            ops.finish(id);
+            return;
+        }
+    }
+    if ops::drive(remote, ops, id).await.is_some() {
+        ops.finish(id);
+    }
 }
 
 /// Renamed or moved in Explorer, and done: the same at Apple — moved into the folder it is in
@@ -1631,10 +1970,14 @@ unsafe extern "system" fn on_renamed(
         if let Some(f) = &from {
             provider.vacated.read_moved(f, Some(&req.path));
         }
-        let (remote, rt, vacated) = (
+        if item.is_container() {
+            provider.folder_moved(&item.drivewsid, from.as_deref(), &req.path);
+        }
+        let (remote, rt, vacated, ops) = (
             Arc::clone(&provider.remote),
             provider.rt.clone(),
             Arc::clone(&provider.vacated),
+            Arc::clone(&provider.ops),
         );
         // A file's name left by a rename may be taken by a save that replaces it (Word's dance,
         // a backup kept beside the save): written down at once, as for a delete.
@@ -1655,77 +1998,97 @@ unsafe extern "system" fn on_renamed(
                 std::time::Instant::now(),
             );
         }
-        rt.spawn(async move {
-            renamed(remote.as_ref(), &vacated, item, from.as_deref(), &req.path).await;
-        });
+        match rename_to_send(&item, from.as_deref(), &req.path) {
+            Some(op) => {
+                // On the disk before Apple is asked, as for a delete (`on_deleted`).
+                let id = (ops.record(op), item.drivewsid.clone());
+                let settles = from.is_some();
+                rt.spawn(
+                    async move { renamed(remote.as_ref(), &ops, &vacated, id, settles).await },
+                );
+            }
+            None => vacated.renamed(&item.drivewsid, None, std::time::Instant::now()),
+        }
     });
 }
 
-/// A rename at Apple, for a placeholder renamed or moved here (`from`: the name it left, when a
-/// save may take it). Never to a scratch name (Word's ~WRLnnnn.tmp, an editor's backup "~"):
-/// such a rename is a save under way, never the file's new name at Apple. Otherwise done once
-/// the save it may be part of has settled, and not at all if a new file took the old name: that
-/// file is the Apple file now, and this one goes up as a file of its own (cloud_local).
+/// The rename at Apple a placeholder renamed or moved here makes (`from`: the name it left, when
+/// a save may take it), or `None` when it makes none. Never to a scratch name (Word's
+/// ~WRLnnnn.tmp, an editor's backup "~") from a name a save may take: such a rename is a save
+/// under way, never the file's new name at Apple. Nothing when moved out of the folder Skykeep
+/// keeps (nothing at Apple changes until it is deleted), and nothing of someone else's share
+/// renamed or moved at Apple, nor moved into one: declined before it was done where Windows asks
+/// (`on_rename`), and not sent if it got here.
+fn rename_to_send(item: &DriveItem, from: Option<&Path>, now: &Path) -> Option<Op> {
+    let name = now.file_name().and_then(|n| n.to_str())?;
+    let parent = now.parent().and_then(folder_item)?;
+    if from.is_some() && named_scratch(now) {
+        return None;
+    }
+    let moved = item.parent_id.as_deref() != Some(parent.drivewsid.as_str());
+    if item.shared_with_me() || (moved && parent.shared_with_me()) {
+        crate::note_about(quince_core::drive::SHARED_READ_ONLY, &item.drivewsid);
+        return None;
+    }
+    let left = from
+        .and_then(|f| f.file_name())
+        .map_or_else(|| item.display_name(), |n| n.to_string_lossy().into_owned());
+    let folder = item.parent_id.clone().unwrap_or_default();
+    Some(
+        Op::rename(item.clone(), parent, name, &folder, &left)
+            .at(from.map(Path::to_path_buf), Some(now.to_path_buf())),
+    )
+}
+
+/// A rename written down (`on_renamed`) made at Apple: once the save it may be part of has
+/// settled (`settles`: it left a name a save may take), and not at all if a new file took the old
+/// name — that file is the Apple file now, and this one goes up as a file of its own
+/// (cloud_local). Then tried until Apple has it (crate::ops). Taken up again at a start, where
+/// nothing settles.
 ///
 /// What came of it is said to `vacated`, for a file renamed in sync: the watcher sends no bytes
 /// for that file, and marks it in sync as the file Apple now has once the rename landed (#711).
 async fn renamed(
     remote: &dyn Remote,
+    ops: &Ops,
     vacated: &Vacated,
-    item: DriveItem,
-    from: Option<&Path>,
-    now: &Path,
+    (id, item): (u64, String),
+    settles: bool,
 ) {
-    let landed = rename_at_apple(remote, vacated, &item, from, now).await;
-    vacated.renamed(&item.drivewsid, landed, std::time::Instant::now());
+    let landed = rename_at_apple(remote, ops, vacated, id, settles).await;
+    ops.finish(id);
+    vacated.renamed(&item, landed, std::time::Instant::now());
 }
 
 /// `renamed`'s work: the file as Apple has it once renamed, `None` if it was not.
 async fn rename_at_apple(
     remote: &dyn Remote,
+    ops: &Ops,
     vacated: &Vacated,
-    item: &DriveItem,
-    from: Option<&Path>,
-    now: &Path,
+    id: u64,
+    settles: bool,
 ) -> Option<DriveItem> {
-    let name = now.file_name().and_then(|n| n.to_str())?;
-    // Moved out of the folder Skykeep keeps: nothing at Apple changes until it is deleted.
-    let parent = now.parent().and_then(folder_item)?;
-    if let Some(from) = from {
-        if named_scratch(now) {
-            return None;
+    let op = ops.get(id)?;
+    if let (Change::Move { item, .. }, Some(from), Some(now)) = (&op.change, &op.left, &op.now) {
+        if settles {
+            tokio::time::sleep(crate::writes::SETTLE).await;
+            if !vacated.settle(&item.drivewsid, std::time::Instant::now(), Path::exists) {
+                return None;
+            }
         }
-        tokio::time::sleep(crate::writes::SETTLE).await;
-        if !vacated.settle(&item.drivewsid, std::time::Instant::now(), Path::exists)
-            || held_elsewhere(item, &[from, now])
-        {
+        if held_elsewhere(item, &[from, now]) {
             return None;
         }
     }
-    let moved = item.parent_id.as_deref() != Some(parent.drivewsid.as_str());
-    // Nothing of someone else's share renamed or moved at Apple, and nothing moved into one:
-    // declined before it was done where Windows asks (on_rename); not sent if it got here.
-    if item.shared_with_me() || (moved && parent.shared_with_me()) {
-        crate::note_about(quince_core::drive::SHARED_READ_ONLY, &item.drivewsid);
+    // As it stands when it goes: an earlier rename of it landed first has moved it on.
+    let (op, ended) = ops::drive(remote, ops, id).await?;
+    let Change::Move { item, to, name } = &op.change else {
         return None;
+    };
+    match ended {
+        Ok(Done::Made) => Some(after_rename(remote, vacated, item, to, name).await),
+        Ok(Done::Gone) | Err(_) => None,
     }
-    for wait in [0u64, 2, 8, 30] {
-        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-        let step = async {
-            if moved {
-                remote.move_to(item, &parent).await?;
-            }
-            if item.display_name() != name {
-                remote.rename(item, name).await?;
-            }
-            Ok::<(), String>(())
-        };
-        match step.await {
-            Ok(()) => return Some(after_rename(remote, vacated, item, &parent, name).await),
-            Err(e) => crate::note_about(&format!("renaming at Apple: {e}"), &item.drivewsid),
-        }
-    }
-    None
 }
 
 /// `item` as Apple has it after its rename to `name` in `parent`: read back for the version the

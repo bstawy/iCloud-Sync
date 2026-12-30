@@ -1,11 +1,12 @@
 package io.github.yashwanthkamireddi.skykeep
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import io.github.yashwanthkamireddi.skykeep.R
+import io.github.yashwanthkamireddi.skykeep.ui.theme.GroupShape
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -15,8 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.Image
 import android.net.Uri
@@ -29,10 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,10 +68,7 @@ internal fun signInProblem(e: Exception, fault: String): String = when {
   else -> throw e
 }
 
-private sealed interface Step {
-  data object Credentials : Step
-  data object Code : Step
-}
+private enum class Step { Credentials, Code }
 
 /**
  * Signing in with the Apple Account: the desktop app's own sign-in, in Android's form. Opaque and
@@ -84,12 +78,24 @@ private sealed interface Step {
  * off the main thread.
  */
 @Composable
-fun SignInScreen(account: Account, onSignedIn: () -> Unit) {
+fun SignInScreen(account: Account, codeWanted: Boolean = false, onSignedIn: () -> Unit) {
   val context = LocalContext.current
-  var step by remember { mutableStateOf<Step>(Step.Credentials) }
-  var appleId by remember { mutableStateOf("") }
+  // Kept through a rotation, and [codeWanted] when Android closed Skykeep while the code was read
+  // from a message: Apple still waits for it. The password never is.
+  var step by rememberSaveable { mutableStateOf(if (codeWanted) Step.Code else Step.Credentials) }
+  var appleId by rememberSaveable { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
-  var code by remember { mutableStateOf("") }
+  var keepPassword by rememberSaveable { mutableStateOf(true) }
+  var known by rememberSaveable { mutableStateOf(false) }
+  // Signing in again: the account and the choice made last time are known already.
+  LaunchedEffect(Unit) {
+    if (known) return@LaunchedEffect
+    val (id, keep) = withContext(Dispatchers.IO) { account.appleId() to account.remembersPassword() }
+    if (appleId.isEmpty()) appleId = id.orEmpty()
+    keepPassword = keep
+    known = true
+  }
+  var code by rememberSaveable { mutableStateOf("") }
   var busy by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
@@ -125,7 +131,7 @@ fun SignInScreen(account: Account, onSignedIn: () -> Unit) {
         Text(stringResource(R.string.signin_title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         val submit = {
           run {
-            when (account.signIn(appleId.trim(), password)) {
+            when (account.signIn(appleId.trim(), password, keepPassword)) {
               SignIn.COMPLETE -> scope.launch { onSignedIn() }
               SignIn.NEEDS_CODE -> step = Step.Code
             }
@@ -133,7 +139,7 @@ fun SignInScreen(account: Account, onSignedIn: () -> Unit) {
           }
         }
         var shown by remember { mutableStateOf(false) }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = GroupShape, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
           Column {
             TextField(
               value = appleId, onValueChange = { appleId = it }, label = { Text(stringResource(R.string.signin_apple_id)) },
@@ -141,7 +147,7 @@ fun SignInScreen(account: Account, onSignedIn: () -> Unit) {
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
               modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
             )
-            io.github.yashwanthkamireddi.skykeep.ui.RowDivider()
+            io.github.yashwanthkamireddi.skykeep.ui.kit.RowDivider()
             TextField(
               value = password, onValueChange = { password = it }, label = { Text(stringResource(R.string.signin_password)) },
               singleLine = true, enabled = !busy, colors = fieldColours,
@@ -153,28 +159,31 @@ fun SignInScreen(account: Account, onSignedIn: () -> Unit) {
               keyboardActions = KeyboardActions(onGo = { submit() }),
               modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
             )
+            io.github.yashwanthkamireddi.skykeep.ui.kit.RowDivider()
+            io.github.yashwanthkamireddi.skykeep.ui.kit.SwitchRow(stringResource(R.string.signin_remember_password), keepPassword, enabled = !busy) { keepPassword = it }
           }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth()) }
-        io.github.yashwanthkamireddi.skykeep.ui.PrimaryButton(
+        io.github.yashwanthkamireddi.skykeep.ui.kit.PrimaryButton(
           stringResource(R.string.signin_sign_in), { submit() },
           enabled = appleId.isNotBlank() && password.isNotEmpty(), busy = busy,
         )
         TextButton(onClick = {
           runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://iforgot.apple.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }) { Text(stringResource(R.string.signin_forgot), style = MaterialTheme.typography.labelLarge) }
-        // What happens to the password, each part literally true of this build.
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-          Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            io.github.yashwanthkamireddi.skykeep.ui.IconTile(R.drawable.ic_lock, MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Text(stringResource(R.string.signin_how_title), style = MaterialTheme.typography.titleSmall)
-              Text(
-                stringResource(R.string.signin_how_body),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
+        // What happens to the password, each part literally true of this build: one quiet line,
+        // opened on a tap, as Apple's own sign-in links to how it handles data. Shown in full,
+        // a paragraph under the form was the most text on the screen.
+        var how by remember { mutableStateOf(false) }
+        TextButton(onClick = { how = !how }) {
+          Text(stringResource(R.string.signin_how_title), style = MaterialTheme.typography.labelLarge)
+        }
+        if (how) {
+          Text(
+            stringResource(R.string.signin_how_body),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+          )
         }
         Text(stringResource(R.string.signin_not_apple), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
       }
@@ -207,7 +216,7 @@ fun SignInScreen(account: Account, onSignedIn: () -> Unit) {
             scope.launch { onSignedIn() }
           }
         }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = GroupShape, modifier = Modifier.fillMaxWidth()) {
           TextField(
             value = code, onValueChange = { v -> code = v.filter(Char::isDigit).take(6); if (code.length == 6) submit() },
             label = { Text(stringResource(R.string.signin_code)) }, singleLine = true, enabled = !busy, colors = fieldColours,

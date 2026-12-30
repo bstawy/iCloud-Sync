@@ -86,6 +86,8 @@ pub async fn fetch_calendar(
     let mut sharing = Vec::new();
     let mut events = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut alerts = std::collections::HashMap::new();
+    let mut guests: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
 
     // `/ca/startup` reliably carries the collections but not always the events — on some
     // accounts it returns collections alone. Asking `/ca/events` for the same window is what
@@ -130,6 +132,15 @@ pub async fn fetch_calendar(
                 events.push(event);
             }
         }
+        // An event's alerts from the first answer that carried them all.
+        for (guid, minutes) in startup.alerts.into_iter().chain(windowed.alerts) {
+            alerts.entry(guid).or_insert(minutes);
+        }
+        // An event has guests if either answer says so; that it has none is `/ca/events`' to say.
+        let said_so = startup.guests.into_iter().filter(|(_, has)| *has);
+        for (guid, has) in windowed.guests.into_iter().chain(said_so) {
+            *guests.entry(guid).or_insert(has) |= has;
+        }
     }
 
     // The whole window was asked about, day by day in the viewer's zone, so anything stored
@@ -158,6 +169,8 @@ pub async fn fetch_calendar(
         events,
         covers: Some((edge(first)?, edge(after_last)?)),
         sharing,
+        alerts,
+        guests,
     })
 }
 
@@ -269,7 +282,7 @@ pub async fn save_event_with_alerts(
 
 /// [`save_event_with_alerts`], and an edit refused because the event changed on another device
 /// since it was read settled as Calendar settles it: Apple's copy is read again and this edit
-/// laid over it — their changes to other fields kept, this edit's own fields this edit's — and
+/// laid over it — a field only this edit changed is sent, any field changed there kept — and
 /// saved once more against Apple's newest version, with each calendar's tag read afresh (the
 /// refusal may have been for the calendar's tag as much as the event's).
 ///
@@ -436,6 +449,8 @@ pub fn apply_calendar(library: &mut Library, snapshot: Snapshot) -> Result<SyncS
         .collect();
 
     library.put_events(&events)?;
+    let guests: Vec<(String, bool)> = snapshot.guests.into_iter().collect();
+    library.set_event_guests(&guests)?;
     // An event deleted on the phone stayed here for good — a pass only ever added — and
     // deleting that ghost here then failed, because Apple had nothing to delete. Within the
     // window Apple was asked about, what it did not return is gone; outside it, nothing is
@@ -1117,5 +1132,36 @@ mod empty_answer_tests {
         let mut library = quince_core::Library::in_memory().unwrap();
         let empty = crate::calendar::Snapshot::default();
         assert!(super::apply_calendar(&mut library, empty).is_err());
+    }
+
+    /// A day's list names an organizer only on an event with guests: read, that is what keeps a
+    /// connected app from ever changing one.
+    #[test]
+    fn an_event_with_an_organizer_is_known_to_have_guests() {
+        let mut library = quince_core::Library::in_memory().unwrap();
+        let event = |guid: &str, organizer: Option<&str>| {
+            let mut e = serde_json::json!({
+                "guid": guid, "pGuid": "home", "title": guid,
+                "startDate": [20260914, 2026, 9, 14, 9, 30, 570], "tz": "UTC", "duration": 60
+            });
+            if let Some(o) = organizer {
+                e["organizer"] = o.into();
+            }
+            e
+        };
+        let mut snapshot = crate::calendar::parse_snapshot(&serde_json::json!({
+            "Event": [event("LUNCH", Some("asha@example.com")), event("RUN", None)]
+        }));
+        snapshot.calendars = vec![quince_core::calendar::Calendar {
+            guid: "home".into(),
+            title: "Home".into(),
+            enabled: true,
+            writable: true,
+            ..Default::default()
+        }];
+        super::apply_calendar(&mut library, snapshot).unwrap();
+        assert_eq!(library.event_guests("LUNCH").unwrap(), Some(true));
+        assert_eq!(library.event_guests("RUN").unwrap(), Some(false));
+        assert_eq!(library.event_guests("OTHER").unwrap(), None);
     }
 }

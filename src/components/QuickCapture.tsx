@@ -196,7 +196,7 @@ export function QuickCapture({ initial }: { initial: Kind }) {
             <>
               {t("quick.signInFirst")}{" "}
               <button type="button" className="link qc-link" onClick={() => void intakeApi.openMain()}>
-                {t("quick.openSkykeep")}
+                {t("quick.openiCloud Sync")}
               </button>
             </>
           ) : error ? (

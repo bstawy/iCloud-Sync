@@ -82,12 +82,186 @@ pub(crate) struct Keeping {
     refused_by: Vec<(String, u64, Instant)>,
 }
 
+/// What a look at the session does next, decided with the client locked.
+enum Next {
+    /// Answered without asking Apple (anything more).
+    Done(Kept),
+    /// Trade the tokens for fresh cookies (`accountLogin`, [`Client::renew`]).
+    Renew {
+        request: reqwest::RequestBuilder,
+        /// When renewing was tried before this, put back if Apple was never reached.
+        tried_before: Option<Instant>,
+        /// The renewal count before this one.
+        before: u64,
+    },
+    /// Ask `/validate` ([`Client::heartbeat`]).
+    Look(reqwest::RequestBuilder),
+    /// Apple turned the tokens down: sign back in with the kept password
+    /// ([`Client::sign_back_in`]).
+    SignBack,
+}
+
+/// Whose session a look began on: an answer that comes back to another is not applied to it.
+#[derive(PartialEq, Eq)]
+struct Whose {
+    apple_id: Option<String>,
+    token: Option<String>,
+}
+
+impl Whose {
+    fn of(client: &Client) -> Self {
+        Self {
+            apple_id: client.session.apple_id.clone(),
+            token: client.session.session_token.clone(),
+        }
+    }
+}
+
+/// [`Client::ensure_session`] with the client's lock held only to decide and to take in what
+/// Apple said, never while waiting on Apple. Held across the heartbeat and a renewal (15 s to
+/// connect, a minute to read), every command, note opened and Drive-folder listing waited
+/// behind it on a slow or dead network.
+///
+/// One look at a time ([`Client::looking`]): a second waits for the first and is then answered
+/// as the first left things (alive for [`ALIVE_FOR`], or ended), exactly as when both waited on
+/// the client. Whatever changes whose session this is (a sign-in, a sign-out, a resume at
+/// launch) holds the same lock, so no answer lands on a session other than the one it was
+/// asked for. The rare paths that sign in again or follow Apple to its regional servers run
+/// with the client locked, as before: they change the session itself.
+///
+/// Answered with the client still locked, as the look left it.
+pub async fn ensure_session(
+    client: &tokio::sync::Mutex<Client>,
+) -> (Kept, tokio::sync::MutexGuard<'_, Client>) {
+    let looking = client.lock().await.looking();
+    let _one = looking.lock().await;
+    let mut c = client.lock().await;
+    let mut next = c.look_begin();
+    loop {
+        let (request, renewal) = match next {
+            // With the client still held, so what the caller does about the answer (the code
+            // screen, the sign-in notice) is decided on the session it was found on.
+            Next::Done(kept) => return (kept, c),
+            Next::Renew {
+                request,
+                tried_before,
+                before,
+            } => (request, Some((tried_before, before))),
+            Next::Look(request) => (request, None),
+            Next::SignBack => {
+                let kept = c.signed_back().await;
+                return (kept, c);
+            }
+        };
+        let whose = Whose::of(&c);
+        drop(c);
+        let answer = crate::Answer::of(request).await;
+        c = client.lock().await;
+        if Whose::of(&c) != whose {
+            return (Kept::Away, c);
+        }
+        next = match renewal {
+            Some((tried_before, before)) => {
+                let renewed = c.renewed(answer).await;
+                c.after_renewal(renewed, tried_before, before)
+            }
+            None => Next::Done(c.looked_at(answer).await),
+        };
+    }
+}
+
+/// The timed heartbeat ([`Client::heartbeat`]) with the client unlocked while Apple is asked, as
+/// [`ensure_session`]: `None`, asking nothing, when `wanted` says the session isn't worth it.
+pub async fn heartbeat(
+    client: &tokio::sync::Mutex<Client>,
+    wanted: impl FnOnce(&Client) -> bool,
+) -> Option<crate::Result<bool>> {
+    let looking = client.lock().await.looking();
+    let _one = looking.lock().await;
+    let (request, whose) = {
+        let c = client.lock().await;
+        if !wanted(&c) {
+            return None;
+        }
+        (c.validate_request(), Whose::of(&c))
+    };
+    let answer = crate::Answer::of(request).await;
+    let mut c = client.lock().await;
+    if Whose::of(&c) != whose {
+        return None;
+    }
+    Some(c.heartbeat_answered(answer).await)
+}
+
+/// [`Client::refresh_account`] with the client unlocked while Apple answers, as
+/// [`ensure_session`]: asked each pass while new iCloud terms wait, and by Try Again. Answered
+/// after a sign-in or sign-out took the session's place, nothing is taken from it: the session
+/// here now is as it is.
+pub async fn refresh_account(client: &tokio::sync::Mutex<Client>) -> crate::Result<()> {
+    let looking = client.lock().await.looking();
+    let _one = looking.lock().await;
+    let (request, whose) = {
+        let c = client.lock().await;
+        (c.account_login_request(), Whose::of(&c))
+    };
+    let answer = crate::Answer::of(request).await?;
+    let mut c = client.lock().await;
+    if Whose::of(&c) != whose {
+        return Ok(());
+    }
+    let data = c.account_login_answered(answer).await?;
+    c.absorb(&data);
+    c.keep();
+    Ok(())
+}
+
 impl Client {
+    /// Held by whatever looks at the session with the client unlocked ([`ensure_session`]),
+    /// and to be taken, before the client's own lock, by whatever changes whose session this
+    /// is: a sign-in, a code, a sign-out, a resume.
+    #[must_use]
+    pub fn looking(&self) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+        std::sync::Arc::clone(&self.looking)
+    }
+
     /// Make sure the session is alive before a pass uses it: the heartbeat, and the resume
-    /// when Apple says it lapsed. See the module's notes for how often Apple is asked.
+    /// when Apple says it lapsed. See the module's notes for how often Apple is asked. The
+    /// desktop asks [`ensure_session`], which is this with the client unlocked while Apple
+    /// answers.
     pub async fn ensure_session(&mut self) -> Kept {
+        let mut next = self.look_begin();
+        loop {
+            next = match next {
+                Next::Done(kept) => return kept,
+                Next::Renew {
+                    request,
+                    tried_before,
+                    before,
+                } => {
+                    let renewed = self.renewed(crate::Answer::of(request).await).await;
+                    self.after_renewal(renewed, tried_before, before)
+                }
+                Next::Look(request) => {
+                    Next::Done(self.looked_at(crate::Answer::of(request).await).await)
+                }
+                Next::SignBack => Next::Done(self.signed_back().await),
+            };
+        }
+    }
+
+    /// A look up to asking Apple: answered here, or the request to send.
+    fn look_begin(&mut self) -> Next {
         if self.session.webservices.is_none() {
-            return Kept::SignedOut;
+            return Next::Done(Kept::SignedOut);
+        }
+        // Apple took the password and waits for a code: nothing else opens the session, and
+        // `/validate` can vouch for the old cookies all the same, so it is never asked.
+        if self.awaiting_code() {
+            return Next::Done(self.settle(Kept::Code));
+        }
+        // The person is typing the code of a sign-in of theirs: left alone until it is done.
+        if self.sign.code_wanted() {
+            return Next::Done(Kept::Away);
         }
         let token = self.session.session_token.clone();
         // A person's request asks for one sooner try, this look's, whatever this look does.
@@ -96,7 +270,7 @@ impl Client {
             // The code entered since (it no longer waits on one) is a session taken up again.
             let code_given = *kept == Kept::Code && !self.awaiting_code();
             if *was == token && !code_given {
-                return *kept;
+                return Next::Done(*kept);
             }
             // Signed in since: a new session, asked about afresh.
             self.keeping.ended = None;
@@ -104,52 +278,26 @@ impl Client {
         // A pass was refused: `/validate` can go on vouching for a session every service
         // refuses (26–27 Nov 2026: a window failed every sync for a day, saying nothing), so it is
         // renewed, not looked at: the tokens traded for fresh cookies (`accountLogin`), at most
-        // once every ten minutes (`RENEW_GAP`). Taken, the session is alive. Anything else
-        // changes nothing here: the look every pass makes decides the session as it always has.
-        // A service refusing never ends a session.
+        // once every ten minutes (`RENEW_GAP`). Taken, the session is alive; turned down, it is
+        // over, and the kept password signs back in. A service refusing never ends a session by
+        // itself: Apple's sign-in has to turn the tokens down too.
         self.note_session();
         let gap = if urgent { RENEW_GAP_NOW } else { RENEW_GAP };
         let due = !self.keeping.tried_at.is_some_and(|at| at.elapsed() < gap);
         if self.keeping.doubt && due {
             let tried_before = self.keeping.tried_at;
             self.keeping.tried_at = Some(Instant::now());
-            // Only the cookies traded: taken, alive. Any other answer leaves the session as it is,
-            // the doubt standing for the next try, and the look every pass makes (`/validate`, then
-            // the resume with the kept password) goes on deciding the session, as it always has.
             let before = self.keeping.generation;
-            return match self.renew().await {
-                // Taken. Held part-way by new terms or a repair (no cookies, the count not moved),
-                // it is alive too, and the window's own notice for those says what to do; the
-                // doubt goes either way, so Apple is not asked again every gap for it.
-                Ok(true) => {
-                    if self.keeping.generation == before {
-                        self.keeping.doubt = false;
-                    }
-                    self.settle(Kept::Alive)
-                }
-                // Out of reach: Apple was never asked, so the gap is not spent — the next pass
-                // tries again, as the network comes back (Wi-Fi flapping at wake). Spent, the
-                // services said "sign in again" on stale cookies for up to ten minutes.
-                Err(crate::Error::Network(_)) => {
-                    self.keeping.tried_at = tried_before;
-                    Kept::Away
-                }
-                // Busy or asking to wait: Apple answered, and is given its gap. The doubt stands.
-                Err(
-                    crate::Error::Unavailable(_)
-                    | crate::Error::RateLimited
-                    | crate::Error::SignInUnavailable { .. },
-                ) => Kept::Away,
-                // Any other answer: the look every pass makes decides, now, as it always has
-                // (`/validate`, and when that fails the resume with the kept password).
-                // The doubt goes with it: that look has had its say, and Apple is not asked to
-                // renew again every gap while the session works.
-                _ => {
-                    self.keeping.doubt = false;
-                    let looked = self.heartbeat().await;
-                    let kept = self.looked(looked);
-                    self.settle(kept)
-                }
+            return match self.renew_request() {
+                Ok(Some(request)) => Next::Renew {
+                    request,
+                    tried_before,
+                    before,
+                },
+                // Nothing to renew from, or a keyring that would not answer: the renewal's
+                // answer, without asking Apple.
+                Ok(None) => self.after_renewal(Ok(false), tried_before, before),
+                Err(e) => self.after_renewal(Err(e), tried_before, before),
             };
         }
         if self
@@ -157,10 +305,72 @@ impl Client {
             .alive_at
             .is_some_and(|at| at.elapsed() < ALIVE_FOR)
         {
-            return Kept::Alive;
+            return Next::Done(Kept::Alive);
         }
-        let looked = self.heartbeat().await;
+        Next::Look(self.validate_request())
+    }
+
+    /// What a renewal's outcome means for the look: the cookies traded is alive, the tokens
+    /// turned down is over. Any other answer says neither, and the look every pass makes
+    /// (`/validate`, then the resume with the kept password) decides.
+    fn after_renewal(
+        &mut self,
+        renewed: crate::Result<bool>,
+        tried_before: Option<Instant>,
+        before: u64,
+    ) -> Next {
+        match renewed {
+            // Taken. Held part-way by new terms or a repair (no cookies, the count not moved),
+            // it is alive too, and the window's own notice for those says what to do; the
+            // doubt goes either way, so Apple is not asked again every gap for it.
+            Ok(true) => {
+                if self.keeping.generation == before {
+                    self.keeping.doubt = false;
+                }
+                Next::Done(self.settle(Kept::Alive))
+            }
+            // Out of reach: Apple was never asked, so the gap is not spent — the next pass
+            // tries again, as the network comes back (Wi-Fi flapping at wake). Spent, the
+            // services said "sign in again" on stale cookies for up to ten minutes.
+            Err(crate::Error::Network(_)) => {
+                self.keeping.tried_at = tried_before;
+                Next::Done(Kept::Away)
+            }
+            // Busy or asking to wait: Apple answered, and is given its gap. The doubt stands.
+            Err(
+                crate::Error::Unavailable(_)
+                | crate::Error::RateLimited
+                | crate::Error::SignInUnavailable { .. },
+            ) => Next::Done(Kept::Away),
+            // Two services and Apple's own sign-in all say this session is over: it is, whatever
+            // `/validate` answers. Asked here, it answered 200, and Skykeep went on as signed in
+            // with every sync failing until the person signed out and in by themselves.
+            Err(crate::Error::ReauthRequired) => {
+                self.keeping.doubt = false;
+                Next::SignBack
+            }
+            // Any other answer: the look every pass makes decides, now, as it always has
+            // (`/validate`, and when that fails the resume with the kept password).
+            // The doubt goes with it: that look has had its say, and Apple is not asked to
+            // renew again every gap while the session works.
+            _ => {
+                self.keeping.doubt = false;
+                Next::Look(self.validate_request())
+            }
+        }
+    }
+
+    /// The look's `/validate` answered: what it says of the session, remembered.
+    async fn looked_at(&mut self, answer: crate::Result<crate::Answer>) -> Kept {
+        let looked = self.heartbeat_answered(answer).await;
         let kept = self.looked(looked);
+        self.settle(kept)
+    }
+
+    /// Signed back in after Apple turned the tokens down, and what that leaves the session as.
+    async fn signed_back(&mut self) -> Kept {
+        let back = self.sign_back_in().await;
+        let kept = self.looked(back);
         self.settle(kept)
     }
 
@@ -195,7 +405,7 @@ impl Client {
     }
 
     /// Remembers what a look found (see the module's notes), and answers it.
-    fn settle(&mut self, kept: Kept) -> Kept {
+    pub(crate) fn settle(&mut self, kept: Kept) -> Kept {
         self.note_session();
         match kept {
             Kept::Alive => self.keeping.alive_at = Some(Instant::now()),

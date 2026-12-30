@@ -83,7 +83,7 @@ fn note_from_record(record: &Value) -> Option<Note> {
         guid,
         // `Folders` first, `Folder` only if there is no list.
         //
-        // Apple carries both, and on one note on this account they disagree: Curtains has
+        // Apple carries both, and they can disagree: one note measured had
         // Folder pointing at Recently Deleted and Folders naming the real one. The phone
         // shows it where Folders says, so the list is what counts and the singular is a
         // leftover. Reading the leftover put a note the owner had taken back out of the
@@ -112,9 +112,9 @@ fn note_from_record(record: &Value) -> Option<Note> {
             .map(crate::ckdocument::shown_runs_from_base64)
             .filter(|r| !r.is_empty())
             .and_then(|r| serde_json::to_string(&r).ok()),
-        // Set from the PasswordProtectedNote records below. Inferring it from a body that
-        // failed to decode would label our own parsing failures as "locked", which is a
-        // claim we would not be able to stand behind.
+        // Set from Apple's own records in `read_records` (a `PasswordProtectedNote`, or its
+        // per-user record). Inferring it from a body that failed to decode would label our own
+        // parsing failures as "locked", which is a claim we would not be able to stand behind.
         locked: false,
         pinned: false, // carried on the per-user record, applied below
         created_at: field::timestamp_seconds(record, "CreationDate"),
@@ -240,15 +240,37 @@ pub async fn fetch_cloudkit(
     .await;
     let mut walk = walk?;
     let whole = walk.whole();
-    fill_assets(http, &mut walk.records).await;
-    for read in shared.iter_mut().flatten() {
+    static MISSED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static MISSED_SHARED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let all = !crate::download::come_back(
+        !fill_assets(http, &mut walk.records).await && since.is_some(),
+        &MISSED,
+    );
+    let mut missed = Vec::new();
+    for (i, read) in shared.iter_mut().flatten().enumerate() {
         if let Some(w) = read.walk.as_mut() {
-            fill_assets(http, &mut w.records).await;
+            if !fill_assets(http, &mut w.records).await && !w.from_start {
+                missed.push(i);
+            }
+        }
+    }
+    if crate::download::come_back(!missed.is_empty(), &MISSED_SHARED) {
+        // Left as they are stored, and read from the same place next time.
+        for (i, read) in shared.iter_mut().flatten().enumerate() {
+            if missed.contains(&i) {
+                read.walk = None;
+            }
         }
     }
     Ok(NotesFetch {
         records: walk.records,
-        token: walk.token,
+        // With a note's text missed, the next pass starts where this one did and asks again:
+        // moved on, the note kept its old text, or none, until it was next changed. (A first
+        // pass goes on: read whole again each time, it might never end.)
+        token: match since {
+            Some(since) if !all => Some(since.to_string()),
+            _ => walk.token,
+        },
         // A walk cut short by the page cap is not the whole truth, whatever it was asked
         // for — pruning against a partial view would delete records that are perfectly fine.
         // A cursor Apple refused (expired) started the walk over from the beginning: that
@@ -259,24 +281,30 @@ pub async fn fetch_cloudkit(
 }
 
 /// Long notes' files, eight at a time: one after another, a first pass over an account with
-/// many long notes waited on each download in turn.
-async fn fill_assets(http: &reqwest::Client, records: &mut [Value]) {
+/// many long notes waited on each download in turn. Answers whether every one that is there
+/// came.
+async fn fill_assets(http: &reqwest::Client, records: &mut [Value]) -> bool {
+    use crate::download::{beside, Beside};
     let wanted: Vec<(usize, String)> = records
         .iter()
         .enumerate()
         .filter_map(|(i, r)| asset_url(r).map(|u| (i, u)))
         .collect();
     use futures_util::StreamExt;
-    let fetched: Vec<(usize, Option<Vec<u8>>)> = futures_util::stream::iter(wanted)
-        .map(|(i, url)| async move { (i, download(http, &url).await) })
+    let fetched: Vec<(usize, Beside)> = futures_util::stream::iter(wanted)
+        .map(|(i, url)| async move { (i, beside(http, &url).await) })
         .buffer_unordered(8)
         .collect()
         .await;
-    for (i, bytes) in fetched {
-        if let (Some(bytes), Some(record)) = (bytes, records.get_mut(i)) {
-            put_asset_body(record, &bytes);
+    let mut all = true;
+    for (i, file) in fetched {
+        match (file, records.get_mut(i)) {
+            (Beside::Here(bytes), Some(record)) => put_asset_body(record, &bytes),
+            (Beside::Missed, _) => all = false,
+            _ => {}
         }
     }
+    all
 }
 
 /// Every zone in Notes' shared database, each read from its cursor in `known` (from the start
@@ -361,7 +389,7 @@ const FROM_ASSET: &str = "_QuinceTextFromAsset";
 #[cfg(test)]
 async fn read_asset_body(http: &reqwest::Client, record: &mut Value) {
     if let Some(url) = asset_url(record) {
-        if let Some(bytes) = download(http, &url).await {
+        if let crate::download::Beside::Here(bytes) = crate::download::beside(http, &url).await {
             put_asset_body(record, &bytes);
         }
     }
@@ -377,14 +405,6 @@ fn asset_url(record: &Value) -> Option<String> {
         .pointer("/fields/TextDataAsset/value/downloadURL")
         .and_then(Value::as_str)
         .map(|u| u.replace("${f}", "note"))
-}
-
-async fn download(http: &reqwest::Client, url: &str) -> Option<Vec<u8>> {
-    let response = http.get(url).send().await.ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    response.bytes().await.ok().map(|b| b.to_vec())
 }
 
 fn put_asset_body(record: &mut Value, bytes: &[u8]) {
@@ -510,12 +530,29 @@ fn read_records(records: &[Value]) -> Read {
         };
 
         match kind.as_str() {
-            "Note" => {
+            // A locked note is a record of its own type, not a `Note` (icloud.com reads both).
+            // Only `Note` was read, so a locked note never reached the library, on the phone
+            // or here: it showed up only once its lock was taken off.
+            "Note" | LOCKED_NOTE => {
                 let Some(name) = field::record_name(record) else {
                     continue;
                 };
                 if removed {
                     out.gone.push(name);
+                } else if kind == LOCKED_NOTE {
+                    // Listed by its title, locked: its body is sealed with the note's own
+                    // password, opened only when it is typed (`notes_locked`), never read,
+                    // fetched or written here.
+                    if let Some(mut note) = note_from_record(record) {
+                        note.body = None;
+                        note.runs = None;
+                        note.editable = false;
+                        out.locked_notes.insert(note.guid.clone());
+                        out.sharing
+                            .notes
+                            .push((note.guid.clone(), share::kept(record)));
+                        out.notes.push(note);
+                    }
                 } else {
                     // A document Apple wrote is worth keeping the shape of. A note created
                     // here is built from it, because one built from nothing shows on a phone
@@ -1079,7 +1116,21 @@ fn rewrite_for_save(
         })?,
         _ => body.to_string(),
     };
-    let their_runs = crate::ckdocument::runs_from_base64(encoded);
+    // A section's id is no part of how the text is set: kept apart here, and laid on last.
+    let sections = runs.map_or_else(Vec::new, |runs| {
+        let here = crate::ckdocument::sections_of(body, runs);
+        if target == body {
+            here
+        } else {
+            crate::ckdocument::sections_carried(body, &here, &target)
+        }
+    });
+    let with_sections = |doc: String| crate::ckdocument::put_sections(&doc, &sections);
+    let runs = runs.map(crate::ckdocument::without_sections);
+    let base_runs = base_runs.map(crate::ckdocument::without_sections);
+    let (runs, base_runs) = (runs.as_deref(), base_runs.as_deref());
+    let their_runs =
+        crate::ckdocument::without_sections(&crate::ckdocument::runs_from_base64(encoded));
     let wanted = runs.map(|runs| {
         let laid = if target == body {
             runs.to_vec()
@@ -1103,6 +1154,7 @@ fn rewrite_for_save(
         && wanted
             .as_deref()
             .is_none_or(|w| same_formatting(theirs, w, &their_runs))
+        && with_sections(encoded.to_string()).is_none_or(|doc| doc == encoded)
     {
         return Ok(None);
     }
@@ -1122,6 +1174,7 @@ fn rewrite_for_save(
             _ => crate::ckdocument::replace_rich_in_base64(encoded, &target, wanted),
         },
     }
+    .and_then(with_sections)
     .ok_or_else(|| {
         Error::Refused(
             "iCloud Sync can’t safely save changes to this note yet, so nothing was changed. Editing it on an Apple device is safe."
@@ -1183,6 +1236,7 @@ pub fn canonical_runs(
             link: own.link.clone().filter(|l| !l.is_empty()),
             attachment: own.attachment.clone(),
             emphasis: own.emphasis,
+            section: None,
         };
         match out.last_mut() {
             Some(last)
@@ -1452,66 +1506,6 @@ fn extends(longer: &[char], shorter: &[char]) -> bool {
     longer.len() > shorter.len() && (longer.starts_with(shorter) || longer.ends_with(shorter))
 }
 
-/// Set one paragraph of a note — a style from the Aa menu, or a checklist tick — written
-/// over what Apple holds now, with the text and everything else in the document unchanged.
-pub async fn set_paragraph_cloudkit(
-    http: &reqwest::Client,
-    ckdatabasews_root: &str,
-    params: Vec<(String, String)>,
-    note: &Note,
-    start: u64,
-    change: crate::ckdocument::ParagraphChange,
-    expect: Option<&str>,
-) -> Result<()> {
-    refuse_shared([Some(note.guid.as_str())])?;
-    let client = ZoneClient::new(http, ckdatabasews_root, CONTAINER, params);
-    // Rebuilt from the note as Apple holds it at the moment of writing, and written over that
-    // version only: a plain retry resent a document built from an older read over a phone's
-    // edit. `expect` is required here — without it, a tick landed on whatever line was at
-    // that offset now.
-    let Some(expect) = expect else {
-        return Err(Error::Refused(
-            "Which line was meant is not known, so nothing was changed.".into(),
-        ));
-    };
-    let refused = std::sync::Mutex::new(None::<Error>);
-    let written = client
-        .edit_record(ZONE, &note.guid, "Note", |current| {
-            let Some(encoded) = current.pointer("/fields/TextDataEncrypted/value").and_then(Value::as_str) else {
-                *refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Error::Refused("That note has no body Apple will let us read.".into()));
-                return None;
-            };
-            // `start` is a place in the text as shown, its lines as the phone draws them.
-            let shown = crate::ckdocument::with_apple_line_breaks_in_base64(encoded);
-            let Some(rewritten) = crate::ckdocument::set_paragraph_in_base64(&shown, start, change, Some(expect)) else {
-                *refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Error::Refused("That line has changed since it was shown, so nothing was changed. Try again in a moment.".into()));
-                return None;
-            };
-            if let Err(e) = fits_inline(&rewritten) {
-                *refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
-                return None;
-            }
-            if !crate::ckdocument::attachments_sound_in_base64(encoded, &rewritten) {
-                *refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Error::Refused(ATTACHMENTS_UNSOUND.into()));
-                return None;
-            }
-            Some(serde_json::json!({
-                "TextDataEncrypted": { "type": "ENCRYPTED_BYTES", "value": rewritten },
-                "ModificationDate": { "type": "TIMESTAMP", "value": now_millis() },
-            }))
-        })
-        .await?;
-    match (
-        written,
-        refused
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    ) {
-        (None, Some(e)) => Err(e),
-        _ => Ok(()),
-    }
-}
-
 /// Write a new note, optionally into a folder.
 ///
 /// Returns the record name Apple will know it by, so the caller can open it without waiting
@@ -1681,11 +1675,12 @@ pub async fn move_cloudkit(
 ) -> Result<()> {
     refuse_shared([Some(note.guid.as_str()), folder_guid])?;
     let client = ZoneClient::new(http, ckdatabasews_root, CONTAINER, params);
+    let kind = kept_as(&client, &note.guid).await?;
     client
         .update_record(
             ZONE,
             &note.guid,
-            "Note",
+            &kind,
             note.etag.as_deref(),
             filed_in(&client, folder_guid.unwrap_or(DEFAULT_FOLDER)),
         )
@@ -1872,6 +1867,22 @@ fn user_specific_name(owner: &str, note_guid: &str) -> String {
     format!("Note_UserSpecific::{owner}/Private::Notes::{owner}::{note_guid}")
 }
 
+/// Said when a locked note has no per-user record to pin it on.
+pub const PIN_LOCKED_ELSEWHERE: &str = "Pin this locked note on your iPhone, iPad or Mac.";
+
+/// The record type Apple keeps a locked note under.
+const LOCKED_NOTE: &str = "PasswordProtectedNote";
+
+/// The type Apple keeps a note's record under now: `Note`, or [`LOCKED_NOTE`] for one locked
+/// (on a phone since, perhaps). A write naming the other type is refused, so each write asks.
+async fn kept_as(client: &ZoneClient<'_>, guid: &str) -> Result<String> {
+    Ok(client
+        .lookup_record(ZONE, guid)
+        .await?
+        .and_then(|r| field::record_type(&r))
+        .unwrap_or_else(|| "Note".into()))
+}
+
 /// Pin a note, or unpin it, the way the phone does.
 ///
 /// Pinning is not on the note: it is `IsPinned` on the per-user record beside it. That
@@ -1898,12 +1909,26 @@ pub async fn pin_cloudkit(
         .to_string();
     let name = user_specific_name(&owner, &note.guid);
     let flag = serde_json::json!({ "IsPinned": { "type": "INT64", "value": i64::from(pinned) } });
+    let locked = field::record_type(&record).as_deref() == Some(LOCKED_NOTE);
 
-    if let Some(existing) = client.lookup_record(ZONE, &name).await? {
+    // A locked note's per-user record is a `PasswordProtectedNote_UserSpecific`, named the
+    // same way under its own type. Whichever Apple holds is updated as the type it is.
+    let mut existing = client.lookup_record(ZONE, &name).await?;
+    let mut held_as = name.clone();
+    if existing.is_none() && locked {
+        held_as = name.replacen("Note_UserSpecific", "PasswordProtectedNote_UserSpecific", 1);
+        existing = client.lookup_record(ZONE, &held_as).await?;
+    }
+    if let Some(existing) = existing {
         let tag = existing.get("recordChangeTag").and_then(Value::as_str);
+        let kind = field::record_type(&existing).unwrap_or_else(|| "Note_UserSpecific".into());
         client
-            .update_record(ZONE, &name, "Note_UserSpecific", tag, flag)
+            .update_record(ZONE, &held_as, &kind, tag, flag)
             .await?;
+    } else if locked {
+        // Not made here: what a phone makes for a locked note has not been seen, and a record
+        // made in the wrong shape would sit beside the note for good.
+        return Err(Error::Refused(PIN_LOCKED_ELSEWHERE.into()));
     } else {
         let mut fields = flag;
         fields["Note"] = client.reference_to(ZONE, &note.guid);
@@ -1935,6 +1960,7 @@ pub async fn delete_cloudkit(
 ) -> Result<()> {
     refuse_shared([Some(note.guid.as_str())])?;
     let client = ZoneClient::new(http, ckdatabasews_root, CONTAINER, params);
+    let kind = kept_as(&client, &note.guid).await?;
     if note.folder_guid.as_deref() == Some(TRASH_FOLDER) {
         // Already in Recently Deleted: this is "Delete Now". Apple marks the record rather
         // than removing it, and so does this — only while Apple still has it there. Recovered
@@ -1942,7 +1968,7 @@ pub async fn delete_cloudkit(
         // for good would destroy what someone just chose to keep.
         let still_there = std::sync::atomic::AtomicBool::new(true);
         client
-            .edit_record(ZONE, &note.guid, "Note", |current| {
+            .edit_record(ZONE, &note.guid, &kind, |current| {
                 let in_trash = current
                     .pointer("/fields/Folders/value")
                     .and_then(Value::as_array)
@@ -1975,7 +2001,7 @@ pub async fn delete_cloudkit(
     // Delete means Recently Deleted, where it waits thirty days to be recovered.
     let fields = filed_in(&client, TRASH_FOLDER);
     client
-        .update_record(ZONE, &note.guid, "Note", note.etag.as_deref(), fields)
+        .update_record(ZONE, &note.guid, &kind, note.etag.as_deref(), fields)
         .await?;
     Ok(())
 }
@@ -2162,6 +2188,100 @@ mod tests {
                 || (0..before.len()).filter(|&i| before[i] != old[i]).count() > 1,
             "the old path rewrote only the edited run; this test would not catch the bug"
         );
+    }
+
+    /// A heading added elsewhere just above one that is linked to keeps an id of its own: neither
+    /// link goes to the other's heading, though the two begin with the same letter.
+    #[test]
+    fn a_heading_added_above_never_takes_the_ones_id() {
+        use crate::ckdocument::{sections_carried, sections_of};
+        let budget = uuid::Uuid::from_u128(0x1111);
+        let (from, to) = ("Budget\nrent\n", "Bills\nnew\nBudget\nrent\nmore\n");
+        assert_eq!(sections_carried(from, &[(0, budget)], to), [(10, budget)]);
+        // Taken out there: its id goes to no other line.
+        assert!(sections_carried(from, &[(0, budget)], "rent\n").is_empty());
+        // Return before the heading: its words keep the id, not the blank line above.
+        let heading = Run {
+            length: 8,
+            style: Some(1),
+            section: Some(budget.to_string()),
+            ..Run::default()
+        };
+        assert_eq!(sections_of("\nBudget\n", &[heading]), [(1, budget)]);
+    }
+
+    /// A link to a section holds only while the heading keeps its id: read from Apple's
+    /// document, kept by an edit elsewhere in the note, and written when a heading linked to
+    /// for the first time is given one — with nothing else of the note changed by it.
+    #[test]
+    fn a_heading_keeps_the_id_a_link_names() {
+        use crate::ckdocument::{put_sections, runs_from_base64, sections_of, without_sections};
+        let text = "Plan\nintro\nBudget\nrent\n";
+        let head = |length, style| Run {
+            length,
+            style: Some(style),
+            ..Run::default()
+        };
+        let styled = [head(5, 0), plain(6), head(7, 1), plain(5)];
+        let doc =
+            crate::ckdocument::add_merge_records_for_test(&crate::ckdocument::text_to_base64(text));
+        let doc = crate::ckdocument::replace_rich_in_base64(&doc, text, &styled).expect("styled");
+        let budget = uuid::Uuid::from_u128(0x1111);
+        let apples = put_sections(&doc, &[(11, budget)]).expect("given an id");
+        let apple = runs_from_base64(&apples);
+        assert_eq!(sections_of(text, &apple), [(11, budget)]);
+        assert!(same_formatting(text, &apple, &styled));
+
+        // Typing under it, from an editor that knows the id and from one that does not.
+        let typed = "Plan\nintro\nBudget\nrent 40\n";
+        for section in [apple[2].section.clone(), None] {
+            let mut mine = apple.clone();
+            mine[2].section = section;
+            mine[3].length += 3;
+            let (_, written) =
+                rewrite_for_save(&apples, text, Some(text), typed, Some(&mine), Some(&apple))
+                    .unwrap()
+                    .expect("a change");
+            assert_eq!(
+                sections_of(typed, &runs_from_base64(&written)),
+                [(11, budget)]
+            );
+        }
+
+        // The title linked to for the first time, while a line above Budget grew elsewhere.
+        let theirs = "Plan\nintro more\nBudget\nrent\n";
+        let elsewhere = crate::ckdocument::replace_text_in_base64(&apples, theirs).unwrap();
+        let plan = uuid::Uuid::from_u128(0x2222);
+        let mut mine = apple.clone();
+        mine[0].section = Some(plan.to_string());
+        let (kept, written) = rewrite_for_save(
+            &elsewhere,
+            theirs,
+            Some(text),
+            text,
+            Some(&mine),
+            Some(&apple),
+        )
+        .unwrap()
+        .expect("a change");
+        assert_eq!(kept, theirs);
+        let after = runs_from_base64(&written);
+        assert_eq!(sections_of(theirs, &after), [(0, plan), (16, budget)]);
+        assert_eq!(
+            without_sections(&after),
+            without_sections(&runs_from_base64(&elsewhere))
+        );
+        // Again, with nothing left to change: nothing is written.
+        assert!(rewrite_for_save(
+            &written,
+            theirs,
+            Some(theirs),
+            theirs,
+            Some(&after),
+            Some(&after)
+        )
+        .unwrap()
+        .is_none());
     }
 
     /// A note with text pasted from Windows in it, as Apple holds one: a phone's document with
@@ -2691,7 +2811,7 @@ mod tests {
         let server = serve(json!({ "zones": [{
             "records": [
                 folder_record("Folder/f1", "Notes"),
-                note_record("Note/n1", "UNIT 1: Testing", Some("the body"), "Folder/f1"),
+                note_record("Note/n1", "BED 1: Tomatoes", Some("the body"), "Folder/f1"),
             ],
             "syncToken": "t1", "moreComing": false }] }))
         .await;
@@ -2709,7 +2829,7 @@ mod tests {
         assert_eq!((folders, notes), (1, 1));
 
         let stored = library.notes_in(None).unwrap();
-        assert_eq!(stored[0].title, "UNIT 1: Testing");
+        assert_eq!(stored[0].title, "BED 1: Tomatoes");
         // A listed note carries no body — the text is stored, and asked for on its own when
         // the note is opened. Carrying it here is what made a folder of thousands slow, and
         // a body that came back short and got saved would take the rest of the note with it.
@@ -3002,6 +3122,43 @@ mod tests {
         assert_eq!(stored.len(), 1, "a locked note still exists");
         assert!(stored[0].locked);
         assert_eq!(stored[0].title, "Private", "its title is not secret");
+    }
+
+    /// A locked note is a `PasswordProtectedNote` record, not a `Note`. Only `Note` was read,
+    /// so locked notes were missing on every device Skykeep runs on until their lock came off
+    /// (#801). Listed by title, locked, its sealed body neither read nor offered for editing.
+    #[tokio::test]
+    async fn a_locked_note_is_listed_by_its_title() {
+        let mut locked = note_record("PPN/n2", "Bank details", Some("sealed"), "Folder/f1");
+        locked["recordType"] = json!("PasswordProtectedNote");
+        let server = serve(json!({ "zones": [{
+            "records": [
+                folder_record("Folder/f1", "Notes"),
+                note_record("Note/n1", "Groceries", Some("Milk"), "Folder/f1"),
+                locked,
+            ],
+            "syncToken": "t1", "moreComing": false }] }))
+        .await;
+
+        let mut library = Library::in_memory().unwrap();
+        sync_cloudkit(
+            &reqwest::Client::new(),
+            &server.uri(),
+            vec![],
+            &mut library,
+            None,
+        )
+        .await
+        .unwrap();
+        let stored = library.notes_in(None).unwrap();
+        let note = stored
+            .iter()
+            .find(|n| n.guid == "PPN/n2")
+            .expect("the locked note is listed");
+        assert!(note.locked);
+        assert_eq!(note.title, "Bank details");
+        assert!(note.body.is_none() && !note.editable);
+        assert!(stored.iter().any(|n| n.guid == "Note/n1" && !n.locked));
     }
 
     /// A body that simply would not decode must NOT be reported as locked.
@@ -3531,6 +3688,48 @@ mod write_tests {
         let fields = &sent(&server).await["fields"];
         assert_eq!(fields["Folders"]["value"][0]["recordName"], DEFAULT_FOLDER);
     }
+
+    /// Moved to Recently Deleted, a locked note is written as the type Apple keeps it under:
+    /// one named `Note` is refused, and the change would wait in the queue for good.
+    #[tokio::test]
+    async fn a_locked_note_is_written_as_its_own_type() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path_regex(r".*/records/lookup$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "records": [{ "recordName": "PPN/1", "recordType": "PasswordProtectedNote",
+                              "recordChangeTag": "t1", "fields": {} }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path_regex(r".*/records/modify$"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "records": [{ "recordName": "PPN/1" }] })),
+            )
+            .mount(&server)
+            .await;
+        let mut locked = note("PPN/1");
+        locked.locked = true;
+        delete_cloudkit(&reqwest::Client::new(), &server.uri(), vec![], &locked)
+            .await
+            .unwrap();
+        move_cloudkit(
+            &reqwest::Client::new(),
+            &server.uri(),
+            vec![],
+            &locked,
+            Some("Folder/a"),
+        )
+        .await
+        .unwrap();
+        let ops = operations(&server).await;
+        assert_eq!(ops.len(), 2);
+        assert!(ops
+            .iter()
+            .all(|op| op["record"]["recordType"] == "PasswordProtectedNote"));
+    }
 }
 
 /// Folders other people have, that this account does not.
@@ -3734,7 +3933,7 @@ mod folder_of_tests {
         let mut fields = json!({
             "TextDataEncrypted": {
                 "type": "ENCRYPTED_BYTES",
-                "value": crate::ckdocument::text_to_base64("Curtains\nBathroom accessories"),
+                "value": crate::ckdocument::text_to_base64("Curtains\nMeasure the window"),
             },
         });
         if let Some(one) = folder {
@@ -4003,121 +4202,18 @@ mod derived_title_tests {
     }
 }
 
-/// Change one cell of a Notes table, as a device edits it.
-///
-/// Recomputed from Apple's own current copy of the table and written against its exact
-/// version (see [`ZoneClient::edit_record`]), so an edit made on a phone meanwhile is never
-/// written over. Only a cell already typed in can be changed — see
-/// [`crate::table::with_cell`] — and a table this cannot rewrite exactly is refused, not
-/// written. Answers the cells as Apple now holds them.
-pub async fn add_table_row_cloudkit(
+/// A table as Apple holds it now.
+pub async fn table_now(
     http: &reqwest::Client,
     ckdatabasews_root: &str,
     params: Vec<(String, String)>,
     attachment: &str,
-    at: usize,
-) -> Result<Vec<Vec<String>>> {
-    add_table_line_cloudkit(http, ckdatabasews_root, params, attachment, false, at).await
-}
-
-/// [`add_table_line_cloudkit_raw`], answered as the cells Apple now holds.
-pub async fn add_table_line_cloudkit(
-    http: &reqwest::Client,
-    ckdatabasews_root: &str,
-    params: Vec<(String, String)>,
-    attachment: &str,
-    column: bool,
-    at: usize,
-) -> Result<Vec<Vec<String>>> {
-    cells_of(
-        &add_table_line_cloudkit_raw(http, ckdatabasews_root, params, attachment, column, at)
-            .await?,
-    )
-}
-
-/// A table with an empty row (`column` false) or column added at `at`, written against Apple's
-/// exact version as a cell edit is, and read back.
-pub async fn add_table_line_cloudkit_raw(
-    http: &reqwest::Client,
-    ckdatabasews_root: &str,
-    params: Vec<(String, String)>,
-    attachment: &str,
-    column: bool,
-    at: usize,
 ) -> Result<String> {
-    let client = ZoneClient::new(http, ckdatabasews_root, CONTAINER, params);
-    client
-        .edit_record(ZONE, attachment, "Attachment", |record| {
-            let current = record
-                .pointer("/fields/MergeableDataEncrypted/value")?
-                .as_str()?;
-            let edited = if column {
-                crate::table::with_column_in_base64(current, at)?
-            } else {
-                crate::table::with_row_in_base64(current, at)?
-            };
-            Some(serde_json::json!({
-                "MergeableDataEncrypted": { "type": "ENCRYPTED_BYTES", "value": edited },
-                "LastModificationDate": { "type": "TIMESTAMP", "value": now_millis() }
-            }))
-        })
-        .await?
-        .ok_or_else(|| {
-            Error::Refused(format!(
-                "A {} can’t be added to this table here: it holds something iCloud Sync can’t rewrite exactly.",
-                if column { "column" } else { "row" }
-            ))
-        })?;
-    touch_note_of(&client, attachment).await;
-    read_back(&client, attachment).await
-}
-
-/// [`remove_table_line_cloudkit_raw`], answered as the cells Apple now holds.
-pub async fn remove_table_line_cloudkit(
-    http: &reqwest::Client,
-    ckdatabasews_root: &str,
-    params: Vec<(String, String)>,
-    attachment: &str,
-    column: bool,
-    at: usize,
-) -> Result<Vec<Vec<String>>> {
-    cells_of(
-        &remove_table_line_cloudkit_raw(http, ckdatabasews_root, params, attachment, column, at)
-            .await?,
+    read_back(
+        &ZoneClient::new(http, ckdatabasews_root, CONTAINER, params),
+        attachment,
     )
-}
-
-/// A table with the row (`column` false) or column at `at` deleted, as a phone deletes one,
-/// written against Apple's exact version and read back.
-pub async fn remove_table_line_cloudkit_raw(
-    http: &reqwest::Client,
-    ckdatabasews_root: &str,
-    params: Vec<(String, String)>,
-    attachment: &str,
-    column: bool,
-    at: usize,
-) -> Result<String> {
-    let client = ZoneClient::new(http, ckdatabasews_root, CONTAINER, params);
-    client
-        .edit_record(ZONE, attachment, "Attachment", |record| {
-            let current = record
-                .pointer("/fields/MergeableDataEncrypted/value")?
-                .as_str()?;
-            let edited = crate::table::without_line_in_base64(current, column, at)?;
-            Some(serde_json::json!({
-                "MergeableDataEncrypted": { "type": "ENCRYPTED_BYTES", "value": edited },
-                "LastModificationDate": { "type": "TIMESTAMP", "value": now_millis() }
-            }))
-        })
-        .await?
-        .ok_or_else(|| {
-            Error::Refused(format!(
-                "That {} can’t be deleted here: a table keeps at least one, or it holds something iCloud Sync can’t rewrite exactly.",
-                if column { "column" } else { "row" }
-            ))
-        })?;
-    touch_note_of(&client, attachment).await;
-    read_back(&client, attachment).await
+    .await
 }
 
 /// What Apple now holds of a table, as it sends it: its write answer does not carry the
@@ -4161,46 +4257,50 @@ async fn touch_note_of(client: &ZoneClient<'_>, attachment: &str) {
         .await;
 }
 
-/// [`set_table_cell_cloudkit_raw`], answered as the cells Apple now holds.
-pub async fn set_table_cell_cloudkit(
-    http: &reqwest::Client,
-    ckdatabasews_root: &str,
-    params: Vec<(String, String)>,
-    attachment: &str,
-    row: usize,
-    column: usize,
-    text: &str,
-) -> Result<Vec<Vec<String>>> {
-    cells_of(
-        &set_table_cell_cloudkit_raw(
-            http,
-            ckdatabasews_root,
-            params,
-            attachment,
-            row,
-            column,
-            text,
-        )
-        .await?,
-    )
+/// A cell of a table to be written: where it is, its new text, and the table's rows, columns and
+/// the cell's text as they were shown when it was typed over.
+pub struct CellEdit<'a> {
+    pub row: usize,
+    pub column: usize,
+    pub text: &'a str,
+    pub seen: (usize, usize, &'a str),
 }
 
-/// A table cell set to `text`.
+/// Change one cell of a Notes table, as a device edits it.
+///
+/// Recomputed from Apple's own current copy of the table and written against its exact
+/// version (see [`ZoneClient::edit_record`]), so an edit made on a phone meanwhile is never
+/// written over. Only a cell already typed in can be changed — see
+/// [`crate::table::with_cell`] — and a table this cannot rewrite exactly is refused, not
+/// written. So is one whose rows or columns changed elsewhere, or that cell ([`CellEdit::seen`]): a row added above on the phone put the
+/// words in the row before. Answers the table as Apple now holds it.
 pub async fn set_table_cell_cloudkit_raw(
     http: &reqwest::Client,
     ckdatabasews_root: &str,
     params: Vec<(String, String)>,
     attachment: &str,
-    row: usize,
-    column: usize,
-    text: &str,
+    edit: CellEdit<'_>,
 ) -> Result<String> {
+    let CellEdit {
+        row,
+        column,
+        text,
+        seen,
+    } = edit;
+    let moved = std::sync::atomic::AtomicBool::new(false);
     let client = ZoneClient::new(http, ckdatabasews_root, CONTAINER, params);
     client
         .edit_record(ZONE, attachment, "Attachment", |record| {
             let current = record
                 .pointer("/fields/MergeableDataEncrypted/value")?
                 .as_str()?;
+            let cells = crate::table::cells_from_base64(current)?;
+            let now = cells.get(row)?.get(column)?;
+            if (cells.len(), cells[row].len(), now.trim_end()) != (seen.0, seen.1, seen.2.trim_end())
+            {
+                moved.store(true, std::sync::atomic::Ordering::Relaxed);
+                return None;
+            }
             let edited = crate::table::with_cell_in_base64(current, row, column, text)?;
             Some(serde_json::json!({
                 "MergeableDataEncrypted": { "type": "ENCRYPTED_BYTES", "value": edited },
@@ -4209,6 +4309,12 @@ pub async fn set_table_cell_cloudkit_raw(
         })
         .await?
         .ok_or_else(|| {
+            if moved.load(std::sync::atomic::Ordering::Relaxed) {
+                return Error::Refused(
+                    "This table was just changed on another device. Look at it again, then make your change."
+                        .into(),
+                );
+            }
             Error::Refused("That cell can’t be changed here: this table holds something iCloud Sync can’t rewrite exactly.".into())
         })?;
     touch_note_of(&client, attachment).await;

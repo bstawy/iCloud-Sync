@@ -814,7 +814,7 @@ mod tests {
     /// that is no newer; once settled, coming up again writes nothing.
     #[test]
     fn coming_up_settles_a_version_once() {
-        let exe = Path::new(r"C:\Users\a\AppData\Local\iCloud Sync\skykeep.exe");
+        let exe = Path::new(r"C:\Users\a\AppData\Local\Skykeep\skykeep.exe");
         let s = State {
             trial: trial("0.2.2", 1, true),
             refused: vec!["0.2.1".into(), "0.3.0".into()],
@@ -852,7 +852,7 @@ mod tests {
     /// installed program, which decides.
     #[test]
     fn the_kept_copy_started_by_itself_hands_back() {
-        let exe = PathBuf::from(r"C:\Users\a\AppData\Local\iCloud Sync\skykeep.exe");
+        let exe = PathBuf::from(r"C:\Users\a\AppData\Local\Skykeep\skykeep.exe");
         let s = State {
             installed: Some(exe.clone()),
             ..good("0.2.0")

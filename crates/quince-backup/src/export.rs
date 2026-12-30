@@ -233,16 +233,21 @@ pub fn check_dest(dest: &Path, data_dir: &Path, synced: &[PathBuf]) -> Result<Pa
     if real.starts_with(&data) {
         return Err("That folder holds iCloud Sync’s own data. Choose another one.".into());
     }
-    for s in synced {
-        let s = std::fs::canonicalize(s).unwrap_or_else(|_| s.clone());
-        if real.starts_with(&s) {
-            return Err("That folder is in iCloud: everything put there would upload again. Choose one on this computer.".into());
-        }
+    if in_icloud(&real, synced) {
+        return Err("That folder is in iCloud: everything put there would upload again. Choose one on this computer.".into());
     }
     if is_system(&real) {
         return Err("That’s a system folder. Choose one in your home folder or on a drive.".into());
     }
     Ok(real)
+}
+
+/// Whether `folder` is one of the folders that are iCloud itself (`synced`: Drive's and
+/// Photos'), or in one, its links followed as far as it is there.
+pub(crate) fn in_icloud(folder: &Path, synced: &[PathBuf]) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let folder = real(folder);
+    synced.iter().any(|s| folder.starts_with(real(s)))
 }
 
 // ── Names ──────────────────────────────────────────────────────────────────────────────────
@@ -350,6 +355,61 @@ fn date(path: &Path, at: Option<i64>) {
     if let Ok(f) = std::fs::File::options().write(true).open(path) {
         let _ = f.set_modified(when);
     }
+}
+
+/// How many files are put on the disk at once: a disk takes requests made together in one go,
+/// so thousands of small files take a fraction of the time they would one after another.
+const SYNCED_AT_ONCE: usize = 8;
+
+/// Everything under `root` on the disk itself, not only handed to the system: an export said to
+/// be done and lost to a power cut, or to a drive pulled out, was no copy at all. Asked once at
+/// the end, file by file, when the system has long written most of it; asked as each was
+/// written, every small file waited for the disk alone.
+fn sync_tree(root: &Path, cancel: &AtomicBool) -> Done<()> {
+    let (mut files, mut dirs, mut at) = (Vec::new(), Vec::new(), vec![root.to_path_buf()]);
+    while let Some(dir) = at.pop() {
+        for e in std::fs::read_dir(&dir)? {
+            let e = e?;
+            if e.file_type()?.is_dir() {
+                at.push(e.path());
+            } else {
+                files.push(e.path());
+            }
+        }
+        dirs.push(dir);
+    }
+    let sync = |file: &Path| {
+        // Windows syncs only a file open for writing, and its virus scanner may hold a new one.
+        quince_core::files::patiently(
+            quince_core::files::HELD_FOR,
+            quince_core::files::held_elsewhere,
+            std::thread::sleep,
+            || std::fs::File::options().write(true).open(file)?.sync_all(),
+        )
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..SYNCED_AT_ONCE.min(files.len()))
+            .map(|_| {
+                s.spawn(|| -> Done<()> {
+                    while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err(Stop::Cancelled);
+                        }
+                        sync(file)?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .try_for_each(|w| w.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+    })?;
+    for dir in &dirs {
+        quince_core::files::sync_dir(dir)?;
+    }
+    Ok(())
 }
 
 /// Progress, told no more than every tenth of a second, and always at a service's start and
@@ -488,13 +548,14 @@ fn event_ics(out: &mut String, e: &Event, stamp: &str, tz: &TimeZone) {
     line(out, "END:VEVENT");
 }
 
-/// Apple's repeat frequency (0 daily … 3 yearly) as an RRULE.
+/// Apple’s repeat frequency (0 daily … 3 yearly, 4 hourly) as an RRULE.
 fn rrule(r: &Reminder) -> Option<String> {
     let freq = match r.recur_frequency? {
         0 => "DAILY",
         1 => "WEEKLY",
         2 => "MONTHLY",
         3 => "YEARLY",
+        4 => "HOURLY",
         _ => return None,
     };
     let interval = r.recur_interval.unwrap_or(1).max(1);
@@ -715,6 +776,7 @@ pub fn run(
     let made = (|| {
         let mut summary = write_all(snap, src, &partial, now, cancel, tell)?;
         std::fs::remove_file(partial.join(MARKER))?;
+        sync_tree(&partial, cancel)?;
         let stem = format!("iCloud Sync Export {}", now.strftime("%Y-%m-%d %H.%M"));
         let mut n = 1;
         let fin = loop {
@@ -736,6 +798,7 @@ pub fn run(
         // just written are being scanned (Defender), indexed, or made thumbnails of: the
         // rename is tried again until they let go, rather than the whole export thrown away.
         quince_core::files::rename_within(&partial, &fin, EXPORT_HELD_FOR)?;
+        quince_core::files::sync_dir(dest)?;
         summary.path = fin.to_string_lossy().into_owned();
         Ok(summary)
     })();
@@ -1246,9 +1309,10 @@ fn drive_path(item: &DriveItem, by_id: &HashMap<&str, &DriveItem>) -> Vec<String
     parts
 }
 
-/// Where the Drive cache keeps a file's bytes, and whether every one of them is there — as
-/// `quince_vfs::Cache` names and marks them, read without opening (or making) the cache.
-fn drive_cached(dir: &Path, item: &DriveItem) -> Option<PathBuf> {
+/// Where the Drive cache keeps a file's bytes, and how many they are, when every one of them is
+/// there — as `quince_vfs::Cache` names and marks them, read without opening (or making) the
+/// cache. An empty file is whole with nothing kept.
+fn drive_cached(dir: &Path, item: &DriveItem) -> Option<(PathBuf, u64)> {
     let safe = |s: &str| -> String {
         s.chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -1259,15 +1323,24 @@ fn drive_cached(dir: &Path, item: &DriveItem) -> Option<PathBuf> {
         safe(&item.drivewsid),
         safe(item.etag.as_deref().unwrap_or("-"))
     ));
-    let size = u64::try_from(item.size.unwrap_or(0)).unwrap_or(0);
+    // Its length as served, where the cache learnt it: a Pages, Numbers or Keynote document's is
+    // not the one listed, and cut to that it was exported damaged. Not learnt, it isn't here.
+    let served = std::fs::read_to_string(path.with_extension("size"))
+        .ok()
+        .and_then(|n| n.trim().parse::<u64>().ok());
+    let size = match served {
+        Some(n) => n,
+        None if quince_vfs::served_size_differs(item) => return None,
+        None => u64::try_from(item.size.unwrap_or(0)).unwrap_or(0),
+    };
     if size == 0 {
-        return None;
+        return Some((path, 0));
     }
     let chunks = usize::try_from(size.div_ceil(quince_vfs::CHUNK)).unwrap_or(usize::MAX);
     let have = std::fs::read(path.with_extension("have")).ok()?;
     let whole = have.len() >= chunks && have[..chunks].iter().all(|&b| b == 1);
     let len = std::fs::metadata(&path).ok()?.len();
-    (whole && len >= size).then_some(path)
+    (whole && len >= size).then_some((path, size))
 }
 
 fn drive(
@@ -1302,14 +1375,14 @@ fn drive(
         }
         let parts = drive_path(item, &by_id);
         let shown = parts.join("/");
-        let size = u64::try_from(item.size.unwrap_or(0)).unwrap_or(0);
-        // An empty file is whole without any bytes; any other only when the cache has all.
-        let cached = drive_cached(&src.drive_cache, item);
-        let copied = !item.is_container() && (size == 0 || cached.is_some());
+        let cached = (!item.is_container())
+            .then(|| drive_cached(&src.drive_cache, item))
+            .flatten();
+        let copied = cached.is_some();
         if !item.is_container() && !copied {
             readme.drive_missing += 1;
         }
-        if copied {
+        if let Some((from, size)) = cached {
             let mut dir = files.clone();
             for p in &parts[..parts.len() - 1] {
                 dir.push(p);
@@ -1317,18 +1390,15 @@ fn drive(
             std::fs::create_dir_all(&dir)?;
             let (stem, ext) = split_ext(&parts[parts.len() - 1]);
             let to = dir.join(names.unique(&dir, stem, ext));
-            match cached {
-                Some(from) => {
-                    copy(&from, &to, t.cancel)?;
-                    // The cache's file may run past the end of the file it holds.
-                    std::fs::OpenOptions::new()
-                        .write(true)
-                        .open(&to)?
-                        .set_len(size)?;
-                }
-                None => {
-                    std::fs::File::create(&to)?;
-                }
+            if size == 0 {
+                std::fs::File::create(&to)?;
+            } else {
+                copy(&from, &to, t.cancel)?;
+                // The cache's file may run past the end of the file it holds.
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&to)?
+                    .set_len(size)?;
             }
             date(&to, item.modified_at);
             summary.drive_files += 1;
@@ -1377,6 +1447,7 @@ fn photos(
     let base = root.join("Photos");
     std::fs::create_dir(&base)?;
     let mut missing = Vec::new();
+    let mut stills = 0;
     for (i, p) in list.iter().enumerate() {
         t.tick("photos", i as u64, total)?;
         let video = p.kind == "video";
@@ -1425,21 +1496,32 @@ fn photos(
         copy(&from, &to, t.cancel)?;
         date(&to, Some(p.taken_at));
         // A Live Photo's moving part, beside it under the same name.
-        let live = src
-            .photos
-            .join("live")
-            .join(&*crate::names::cache_name(&p.id));
-        if p.kind == "live" && live.is_file() {
-            let movie = names.unique(&dir, split_ext(&name).0, "MOV");
-            copy(&live, &dir.join(&movie), t.cancel)?;
-            date(&dir.join(&movie), Some(p.taken_at));
+        // As shot, or else as it was played here; with neither here, said to be missing.
+        if p.kind == "live" {
+            let kept = |size: &str| {
+                let at = src.photos.join(size);
+                Some(at.join(&*crate::names::cache_name(&p.id))).filter(|f| f.is_file())
+            };
+            if let Some(live) = kept("live").or_else(|| kept("video")) {
+                let ext = sniff(&live).map_or("MOV", |e| if e == "mp4" { "MP4" } else { "MOV" });
+                let movie = names.unique(&dir, split_ext(&name).0, ext);
+                copy(&live, &dir.join(&movie), t.cancel)?;
+                date(&dir.join(&movie), Some(p.taken_at));
+            } else {
+                stills += 1;
+                missing.push(format!(
+                    "{}\t{given} (Live Photo motion)",
+                    when.strftime("%Y-%m-%d %H:%M")
+                ));
+            }
         }
         summary.photos += 1;
     }
-    summary.photos_missing = missing.len();
+    // A Live Photo exported as a still is exported; its line below says what it lacks.
+    summary.photos_missing = missing.len() - stills;
     if !missing.is_empty() {
         let mut text = String::from(
-            "These photos and videos weren't on this computer, so they aren't in this export.\nOpen them in iCloud Sync (or download them) and export again to include them.\n\n",
+            "These photos and videos weren't on this computer, so they aren't in this export.\nOpen or play them in iCloud Sync (or download them) and export again to include them.\n\n",
         );
         for m in &missing {
             text.push_str(m);
@@ -1999,6 +2081,46 @@ mod tests {
         assert!(!root.join(MARKER).exists());
         // Nothing in the data folder was touched.
         assert!(!dir.path().join("photos").exists());
+    }
+
+    /// A Pages document is exported at the length it was served at, not the one iCloud lists it
+    /// at; one whose served length isn't known here is said to be missing, never cut short.
+    #[test]
+    fn a_package_is_exported_at_its_served_length() {
+        let (dir, mut lib) = library();
+        let pages = |id: &str, name: &str| DriveItem {
+            drivewsid: format!("FILE::x::{id}"),
+            parent_id: Some(quince_core::drive::ROOT.into()),
+            name: name.into(),
+            extension: Some("pages".into()),
+            kind: "FILE".into(),
+            size: Some(5),
+            child_count: None,
+            created_at: None,
+            modified_at: None,
+            etag: Some("e1".into()),
+            share: None,
+        };
+        lib.put_drive_children(
+            quince_core::drive::ROOT,
+            &[pages("plan", "Plan"), pages("draft", "Draft")],
+        )
+        .unwrap();
+        let cache = dir.path().join("drive-cache");
+        for id in ["plan", "draft"] {
+            std::fs::write(cache.join(format!("FILE__x__{id}~e1")), b"PK longer").unwrap();
+            std::fs::write(cache.join(format!("FILE__x__{id}~e1.have")), [1u8]).unwrap();
+        }
+        std::fs::write(cache.join("FILE__x__plan~e1.size"), "9").unwrap();
+        let (root, _, _out) = export(dir.path(), &lib, false);
+        let files = root.join("iCloud Drive/Files");
+        assert_eq!(
+            std::fs::read(files.join("Plan.pages")).unwrap(),
+            b"PK longer"
+        );
+        assert!(!files.join("Draft.pages").exists());
+        let csv = std::fs::read_to_string(root.join("iCloud Drive/Listing.csv")).unwrap();
+        assert!(csv.contains("Draft.pages,File,5,,,No"), "{csv}");
     }
 
     #[test]

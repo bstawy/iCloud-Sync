@@ -33,9 +33,18 @@ object DriveFiles {
     return if (clean.isEmpty() || clean == "." || clean == "..") "file" else clean
   }
 
-  fun mimeOf(item: DItem): String =
-    if (item.folder) Document.MIME_TYPE_DIR
-    else item.name.substringAfterLast('.', "").lowercase().let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) } ?: "application/octet-stream"
+  fun mimeOf(item: DItem): String = if (item.folder) Document.MIME_TYPE_DIR else mimeOfName(item.name)
+
+  /**
+   * An Android app, or a bundle of one: never opened from a note or a shared folder, which would
+   * put another person's app one tap from being installed. It can still be saved or shared.
+   */
+  fun isProgram(name: String): Boolean =
+    name.trim().substringAfterLast('.', "").lowercase() in setOf("apk", "apks", "apkm", "xapk", "aab")
+
+  /** A file's type by its name's extension; any kind of file when it has none the phone knows. */
+  fun mimeOfName(name: String): String =
+    name.substringAfterLast('.', "").lowercase().let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) } ?: "application/octet-stream"
 
   /**
    * Whether the Files app is offered a picture of a file: images and films, PDFs, and the Office

@@ -68,17 +68,17 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
   ];
   const noteList = !notesFixture ? [] : [
     { guid: "n1", folderGuid: "f1", title: "Curtains",
-      snippet: "Bathroom accessories like mirror holder…",
-      body: "Curtains\nBathroom accessories like mirror holder, soap holder, shampoo, clothes hanger\nFan\nwall clock\nBed\nDining table\nTea filter\nKnife\nWashing Machine cover",
+      snippet: "Measure the bay window, then order…",
+      body: "Curtains\nMeasure the bay window, then order the rail, hooks and tiebacks\nFan\nwall clock\nLamp\nPicture frames\nTea towels\nKnife\nDoormat",
       locked: false, editable: true, pinned: false, createdAt: null, modifiedAt: 1788500000, etag: null },
-    { guid: "n2", folderGuid: "f1", title: "🔴 UNIT 1: SOFTWARE TESTING METHODOLOGIES",
-      snippet: "📌 SECTION A: 2-MARK HIGH-YIELD…",
-      body: "🔴 UNIT 1: SOFTWARE TESTING METHODOLOGIES\n\n📌 SECTION A: 2-MARK HIGH-YIELD QUESTIONS\n\nSoftware testing is the process of evaluating a system to find whether it satisfies the specified requirements, and to detect the differences between expected and actual results.",
+    { guid: "n2", folderGuid: "f1", title: "🔴 GARDEN PLAN: WHAT TO PLANT THIS SPRING",
+      snippet: "📌 BED A: SUNNY, ALONG THE FENCE…",
+      body: "🔴 GARDEN PLAN: WHAT TO PLANT THIS SPRING\n\n📌 BED A: SUNNY, ALONG THE FENCE\n\nTomatoes go at the back where the wall keeps them warm, with basil and marigolds in front of them, and the beans climb the fence from the end of April once the nights stay mild.",
       locked: false, editable: true, pinned: true, createdAt: null, modifiedAt: 1787900000, etag: null },
     { guid: "n3", folderGuid: "f1",
-      title: "These sources outline the fundamental principles and methodologies",
-      snippet: "of **Software Testing Methodologies…",
-      body: "These sources outline the fundamental principles and methodologies of **Software Testing Methodologies (CSEN3311)**, emphasizing its evolution from simple debugging to a structured, process-oriented discipline. The material details the **Software Testing Life Cycle (STLC)**, covering essential phases from initial planning and test design to execution and post-implementation review.",
+      title: "The walking route follows the old railway line along the river",
+      snippet: "to **Fern Hollow Station…",
+      body: "The walking route follows the old railway line along the river to **Fern Hollow Station (stop 12)**, turning from a paved path into a narrow track through the woods. Allow three hours with the **long loop (via the mill)**, which passes both bridges, the picnic field and the lookout before it comes back down to the car park.",
       locked: false, editable: true, pinned: false, createdAt: null, modifiedAt: 1787800000, etag: null },
   ];
   const contactList = !contactsFixture ? [] : [
@@ -169,16 +169,16 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
   // service)` (a request arrives) and `__connExpire(id)` (a wait runs out). Answers and
   // refusals are the backend's own words, so the screen is tested against what it will be told.
   const now = () => Math.floor(Date.now() / 1000);
-  const SERVICES_SHOWN = ["notes", "reminders", "calendar", "contacts"];
+  const SERVICES_SHOWN = ["notes", "reminders", "calendar", "contacts", "drive", "photos"];
   const RANK = { off: 0, read: 1, add: 2, full: 3 };
-  // quince-connect policy.rs `decide`, for the `can` each connection is shown with.
-  const decideVerb = (level, verb, ask) => {
+  // quince-connect policy.rs `decide_for_kind`, for the `can` each connection is shown with.
+  const decideVerb = (level, verb, ask, kind = "mcp") => {
     const r = RANK[level] ?? 0;
-    const askOr = ask ? "ask" : "allow";
+    const askOr = kind === "dav" ? "allow" : (ask ? "ask" : "allow");
     if (verb === "read") return r >= 1 ? "allow" : "deny";
     if (verb === "create") return r >= 2 ? askOr : "deny";
     if (verb === "edit" || verb === "complete") return r >= 3 ? askOr : "deny";
-    if (verb === "delete") return r >= 3 ? "ask" : "deny";
+    if (verb === "delete") return r >= 3 ? (kind === "dav" ? "allow" : "ask") : "deny";
     return "deny";
   };
   const connRows = () => (window.__connRows ??= (window.__connections ?? []).map((c, i) => ({
@@ -188,7 +188,7 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
   const connView = (c) => ({ ...c, access: c.access.map(([s, l]) => [s, l]),
     can: Object.fromEntries(SERVICES_SHOWN.map((s) => {
       const level = c.access.find(([x]) => x === s)?.[1] ?? "off";
-      return [s, Object.fromEntries(["read", "create", "edit", "complete", "delete", "share"].map((v) => [v, decideVerb(level, v, c.askChanges)]))];
+      return [s, Object.fromEntries(["read", "create", "edit", "complete", "delete", "share"].map((v) => [v, decideVerb(level, v, c.askChanges, c.kind)]))];
     })) });
   // A card's sentences come in English and in parts (quince-connect words.rs), as the broker
   // sends them; the screen says the parts.
@@ -282,8 +282,6 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "auth_submit_code": window.__codeVia = "devices"; return null;
         case "account_services": return services;
         // Float on Top (#40): possible unless a suite says this is Wayland; each ask recorded.
-        case "window_float_possible": return window.__floatPossible ?? true;
-        case "window_float": (window.__floatAsks ??= []).push(args.on); return args.on;
         // The windows' own title bars (appearance.rs): each appearance asked for, recorded.
         case "window_theme": (window.__themeAsks ??= []).push(args.theme); return null;
         case "window_zoom": (window.__zoomAsks ??= []).push(args.scale); return null;
@@ -938,7 +936,7 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         // refused until then; a wrong one said so. Every lock and unlock is noted.
         case "photos_unlock_hidden":
           (window.__hiddenCalls ??= []).push("unlock");
-          if (args.password !== "right") throw "That password isn't right.";
+          if (args.password !== "right") throw { kind: "unknown", detail: "That password isn't right." };
           window.__hiddenOpen = true;
           return null;
         case "photos_lock_hidden": (window.__hiddenCalls ??= []).push("lock"); window.__hiddenOpen = false; return null;
@@ -1164,9 +1162,7 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "photo_play": (window.__plays ??= []).push(args); return null;
         case "video_base": return window.__videoBase ?? null;
         case "video_support": return window.__videoSupport ?? { h264: true, hevc: true, missing: [] };
-        // `__carriesTint`: answered as the app answers for a see-through window (lib.rs
-        // window_tint), the window carrying a frosted page's tint; otherwise as outside the app.
-        case "window_tint": (window.__tints ??= []).push(args.rgb.join(",")); return window.__carriesTint ? args.alpha !== undefined && args.alpha < 255 : null;
+        case "window_tint": (window.__tints ??= []).push(args.rgb.join(",")); return null;
         case "window_fullscreen": (window.__fullscreen ??= []).push(args.on); return args.on;
         case "photo_download": (window.__downloads ??= []).push(args); return `/home/test/Downloads/IMG_${args.id}.JPG`;
         // Linux's answer (the app put it on the clipboard: nothing back) unless a test hands the
@@ -1197,20 +1193,6 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
             if (args.ids.includes(u.id) || (args.batch && u.id.startsWith(`${args.batch}:`)))
               window.__emit?.("quince://photo-upload", { ...u, batch: u.id.split(":")[0], within: "", sent: 0, total: 1000, folder: false, error: null, state: "cancelled" });
           return null;
-        }
-        case "note_table_add_row": {
-          const t = (window.__table ??= [["Item", "Qty"], ["Milk", "2"], ["", ""]]);
-          if (args.column) t.forEach((r) => r.splice(args.at, 0, ""));
-          else t.splice(args.at, 0, t[0].map(() => ""));
-          (window.__rowAdds ??= []).push(args);
-          return t.map((r) => r.slice());
-        }
-        case "note_table_remove": {
-          const t = (window.__table ??= [["Item", "Qty"], ["Milk", "2"], ["", ""]]);
-          if (args.column) t.forEach((r) => r.splice(args.at, 1));
-          else t.splice(args.at, 1);
-          (window.__removes ??= []).push(args);
-          return t.map((r) => r.slice());
         }
         case "note_table_set_cell": {
           (window.__cellWrites ??= []).push(args);
@@ -1380,18 +1362,6 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
           window.__cleared = (window.__cleared ?? 0) + 1;
           return (window.__local = { ...l, photos: l.photos - (l.clearable - l.notes - 3_000), notes: 0, drive: l.drive - 3_000, total: l.total - l.clearable, clearable: 0 });
         }
-        // What Skykeep downloaded and why (quince-record): today and the day before, local dates,
-        // bytes per reason in RECORD_WHYS order; a test sets window.__record to say otherwise.
-        case "download_record": {
-          if (window.__record) return window.__record;
-          const day = (back) => { const d = new Date(); d.setDate(d.getDate() - back); const two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
-          const MB = 1024 ** 2;
-          return [
-            { date: day(0), bytes: [0, 120 * MB, 40 * MB, 300 * MB, 0, 0, 900 * MB, 0, 0, 25 * MB, 0], programs: { nautilus: 700 * MB, "tracker-extract": 200 * MB } },
-            { date: day(1), bytes: [0, 0, 60 * MB, 0, 0, 0, 0, 0, 0, 20 * MB, 110 * MB], programs: {} },
-            { date: day(9), bytes: [0, 0, 0, 0, 0, 0, 0, 5000 * MB, 0, 0, 0], programs: {} },
-          ];
-        }
         // Photos Cache: a cap set lets the longest unseen go in the background, reported as an event.
         case "photos_cache_status": case "photos_cache_set": {
           const GB = 1024 ** 3;
@@ -1405,6 +1375,7 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
           return { ...c };
         }
         case "alerts_shown": return window.__alertsShown ?? true;
+        case "tray_shown": return window.__trayShown ?? true;
         // Report a Problem: the recording's switch, Review's files and Save, counted for the suite.
         case "diagnostics_record_start": window.__recording = true; return { on: true, by: "recording", secondsLeft: 1800 };
         case "diagnostics_record_stop": window.__recording = false; return { on: false, by: null, secondsLeft: null };
@@ -1430,7 +1401,7 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "account_refresh":
           window.__accountRefreshes = (window.__accountRefreshes ?? 0) + 1;
           if (window.__termsAfterRefresh !== undefined) window.__termsNeeded = window.__termsAfterRefresh;
-          return { name: "Asha Rao", email: "asha@example.com", photoContact: null, webAccessAllowed: true, dataProtection: false, termsUpdateNeeded: Boolean(window.__termsNeeded), repairNeeded: Boolean(window.__repairNeeded) };
+          return { name: "Asha Rao", email: "asha@example.com", photoContact: null, webAccessAllowed: window.__webAccess ?? true, dataProtection: false, termsUpdateNeeded: Boolean(window.__termsNeeded), repairNeeded: Boolean(window.__repairNeeded) };
         // Advanced Data Protection's approval: nothing waits on one unless a test says so
         // (`window.__dataAccess`); asking again counts, and answers what the test set next.
         case "data_access_status": return window.__dataAccess ?? { state: "open", services: [], problem: null };
@@ -1442,6 +1413,10 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "settings_set":
           if (window.__settingsFail) throw "Couldn't save that setting.";
           (window.__settings ??= {})[args.key] = args.on;
+          return null;
+        case "sync_apps": return { photos: true, drive: true, notes: true, reminders: true, contacts: true, calendar: true, ...(window.__syncApps ?? {}) };
+        case "sync_app_set":
+          (window.__syncApps ??= {})[args.service] = args.on;
           return null;
         case "drive_children":
           // A slow read, when a test asks for one.
@@ -1597,7 +1572,10 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
           if (!window.__driveFolder?.on) throw "Turn on the Drive folder in Settings to keep files on this computer.";
           window.__kept = (window.__kept ??= []).filter((k) => k !== args.drivewsid).concat(args.on ? [args.drivewsid] : []);
           return [...window.__kept];
-        case "login_item_status": return { on: false, command: "\"/usr/bin/quince-app\" --background", honoured: true, startInTray: true, ...(window.__login ?? {}) };
+        // Answered already unless a suite says not (`window.__login = { asked: false }`): the
+        // question after a sign-in would stand over every suite that signs in.
+        case "login_item_status": return { on: false, command: "\"/usr/bin/quince-app\" --background", honoured: true, startInTray: true, asked: true, ...(window.__login ?? {}) };
+        case "login_item_answered": window.__login = { ...(window.__login ?? {}), asked: true }; window.__loginAnswered = (window.__loginAnswered ?? 0) + 1; return null;
         case "login_item_set":
           if (window.__loginRefuse) throw window.__loginRefuse;
           return (window.__login = { startInTray: true, ...(window.__login ?? {}), on: args.on, command: "\"/usr/bin/quince-app\" --background", honoured: window.__login?.honoured ?? true });
@@ -1615,17 +1593,9 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         // unless a test changed it since (`__hourCycleNow`). Settings' choice, recorded.
         case "system_hour_cycle": return window.__hourCycleNow !== undefined ? window.__hourCycleNow : (window.__hourCycle ?? null);
         case "time_format_set":  (window.__timeFormatSet ??= []).push(args.choice); return null;
-        case "themes_read":      window.__themeReads = (window.__themeReads ?? 0) + 1; return window.__themes ?? [];
-        case "themes_stamp":     window.__themeStamps = (window.__themeStamps ?? 0) + 1; return JSON.stringify(window.__themes ?? []);
-        case "themes_open":      window.__themesOpened = (window.__themesOpened ?? 0) + 1; return null;
-        // frost.rs: __frost says whether this run's windows were made see-through and whether
-        // the desktop can; frost_choose records what the page asks for the next start.
-        case "frost_state":      return { now: false, possible: true, chosen: false, ...window.__frost };
-        case "frost_choose":     (window.__frostChosen ??= []).push(args.frosted); window.__frost = { ...window.__frost, chosen: args.frosted }; return { now: false, possible: true, ...window.__frost };
         // LC_TIME, LANG (appearance.rs): null leaves the engine's own language.
         case "network_reach": return { accounts: window.__reachAccounts ?? [], apple: ["apple.com", "icloud.com", "icloud-content.com"], subscribed: window.__reachSubscribed ?? [],
-          updates: (window.__update?.install ?? "here") === "here" ? ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"] : [],
-          iphone: window.__reachIphone ?? [] };
+          updates: (window.__update?.install ?? "here") === "here" ? ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"] : [] };
         // Skykeep's own updates (updates.rs). A test sets `window.__update` (an offer, an install
         // kind); Update and Restart plays the download, then the wait (`__updateHold`: "changes"
         // or "typing", lifted by setting it null), then installing. `__updateFail` fails the download.
@@ -1798,30 +1768,6 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
         case "plugin:window|set_title": (window.__titles ??= []).push(args.value); return null;
         case "plugin:window|close": (window.__closed ??= []).push(args.label); return null;
         // Connections, as connections.rs answers (see `connRows` above).
-        // The iPhone (phone.rs): its view as a suite sets it in window.__phone.
-        case "phone_view":
-          return window.__phone ?? { supported: true, enabled: false, status: "", name: null, battery: null, code: null, snap: false, inbox: false, inboxFolder: "To this computer", previews: true, filesShown: true, forgetShown: true, powerShown: true };
-        case "phone_set_enabled":
-          window.__phone = { ...(window.__phone ?? { supported: true, status: "notPaired", name: null, battery: null, code: null }), enabled: Boolean(args.on) };
-          return window.__phone;
-        case "phone_apps": return window.__phoneApps ?? [];
-        case "phone_set_previews":
-          window.__phone = { ...(window.__phone ?? {}), previews: Boolean(args.on) };
-          return window.__phone;
-        case "phone_forget": return null;
-        case "phone_bluetooth_on": return null;
-        case "phone_reply_info": return window.__replyView ?? { from: "Asha Rao", said: "Are we still on for dinner tonight?", face: null };
-        case "phone_reply_send": if (window.__replyFail) throw window.__replyFail; return null;
-        case "phone_reply_close": return null;
-        case "phone_app_set_allowed":
-          window.__phoneApps = (window.__phoneApps ?? []).map((a) => a.id === args.id ? { ...a, allowed: Boolean(args.allowed) } : a);
-          return window.__phoneApps;
-        case "phone_inbox_set_enabled":
-          window.__phone = { ...(window.__phone ?? { supported: true, enabled: false, status: "", name: null, battery: null, code: null, snap: false, inboxFolder: "To this computer" }), inbox: Boolean(args.on) };
-          return window.__phone;
-        case "phone_pair":
-        case "phone_cancel_pair":
-          return null;
         case "connections_list":
           (window.__connCalls ??= []).push([cmd, args]);
           if (window.__connListFails) throw window.__connListFails;
@@ -1830,24 +1776,48 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
           (window.__connCalls ??= []).push([cmd, args]);
           const name = String(args.name ?? "").trim();
           if (!name || [...name].length > 60) throw "A connection needs a name of 1 to 60 characters.";
-          if (args.kind !== "mcp") throw "Only AI apps can be connected so far.";
+          if (args.kind !== "mcp" && args.kind !== "dav") throw "Only AI apps and CalDAV apps can be connected so far.";
           if (window.__connAddFails) throw window.__connAddFails;
           const rows = connRows();
           let n = rows.length + 1;
           while (rows.some((c) => c.id === `c${n}`)) n++;
-          const row = { id: `c${n}`, name, kind: "mcp", createdAt: now(), lastUsedAt: null, removedAt: null, pausedAt: null, pausedWhy: null,
-            askChanges: true, askAfterOthers: true, changeLimit: 20, pauseUnused: true, oldKeyAt: null, access: [] };
+          const isDav = args.kind === "dav";
+          const row = { id: `c${n}`, name, kind: args.kind, createdAt: now(), lastUsedAt: null, removedAt: null, pausedAt: null, pausedWhy: null,
+            askChanges: !isDav, askAfterOthers: !isDav, changeLimit: 20, pauseUnused: true, oldKeyAt: null, access: [] };
           rows.push(row);
           const key = `skc1_c${n}_0123456789abcdef0123456789abcdef`;
+          connTell("quince://connections-changed");
+          if (isDav) {
+            const port = window.__davPort ?? 5232;
+            const error = window.__davError ?? null;
+            return { connection: connView(row), setup: null, dav: { url: `http://127.0.0.1:${port}/dav/`, username: "skykeep", password: key, port, error } };
+          }
           const command = "/usr/bin/skykeep";
           const env = { SKYKEEP_CONNECTION: key };
-          connTell("quince://connections-changed");
           return { connection: connView(row), setup: { command, args: ["mcp"], env,
             json: JSON.stringify({ mcpServers: { skykeep: { command, args: ["mcp"], env } } }, null, 2),
             claudeCode: `claude mcp add skykeep --transport stdio --scope user --env SKYKEEP_CONNECTION=${key} -- ${command} mcp`,
             codex: `codex mcp add skykeep --env SKYKEEP_CONNECTION=${key} -- ${command} mcp`,
             gemini: `gemini mcp add --scope user -e SKYKEEP_CONNECTION=${key} skykeep ${command} mcp`,
-            vscode: JSON.stringify({ servers: { skykeep: { type: "stdio", command, args: ["mcp"], env } } }, null, 2) } };
+            vscode: JSON.stringify({ servers: { skykeep: { type: "stdio", command, args: ["mcp"], env } } }, null, 2) }, dav: null };
+        }
+        case "connections_dav_status": {
+          (window.__connCalls ??= []).push([cmd, args]);
+          const port = window.__davPort ?? 5232;
+          const live = connRows().some((c) => c.kind === "dav" && c.removedAt === null);
+          const error = window.__davError ?? null;
+          return { port, running: live && !error, url: `http://127.0.0.1:${port}/dav/`, error };
+        }
+        case "connections_dav_set_port": {
+          (window.__connCalls ??= []).push([cmd, args]);
+          const port = Number(args.port);
+          if (!Number.isInteger(port) || port < 1024 || port > 65535) throw "Choose a port between 1024 and 65535.";
+          if (window.__davTakenPort === port) throw `Port ${port} is already in use by another program. Choose another port.`;
+          window.__davPort = port;
+          window.__davError = null;
+          const live = connRows().some((c) => c.kind === "dav" && c.removedAt === null);
+          connTell("quince://connections-changed");
+          return { port, running: live, url: `http://127.0.0.1:${port}/dav/`, error: null };
         }
         case "connections_rename": {
           (window.__connCalls ??= []).push([cmd, args]);
@@ -1864,6 +1834,8 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
           if (!(args.level in RANK)) throw "A level is off, read, add or full.";
           if (window.__levelFails) throw window.__levelFails;
           const c = liveConnection(args.id);
+          if (c.kind === "dav" && args.service !== "reminders") throw "CalDAV connections only access Reminders.";
+          if (c.kind === "dav" && args.level !== "off" && args.level !== "read") throw "CalDAV connections are read-only for now.";
           c.access = c.access.filter(([s]) => s !== args.service);
           if (args.level !== "off") c.access.push([args.service, args.level]);
           c.access.sort(([a], [b]) => SERVICES_SHOWN.indexOf(a) - SERVICES_SHOWN.indexOf(b));
@@ -1876,6 +1848,7 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
           const c = liveConnection(args.id);
           const o = args.options ?? {};
           for (const k of ["askChanges", "askAfterOthers", "pauseUnused"]) if (typeof o[k] === "boolean") c[k] = o[k];
+          if (c.kind === "dav") { c.askChanges = false; c.askAfterOthers = false; }
           if (typeof o.changeLimit === "number") c.changeLimit = Math.max(0, o.changeLimit);
           denyWaitingFor(c.id);
           connTell("quince://connections-changed");
@@ -1962,6 +1935,18 @@ export function installStub({ screen, services, twoFactor, calendarFixture, note
       }
     },
   };
+}
+
+/** What an open menu offers, once it can be read (it is placed, then shown a frame later). */
+export async function choices(page, role = "option", menu = page.locator(".picker-menu, .row-menu")) {
+  // The menu's own: a list on the screen behind it has options too.
+  const all = menu.getByRole(role);
+  for (let tries = 0; tries < 100; tries++) {
+    const said = await all.allInnerTexts();
+    if (said.length && said.every(Boolean)) return said;
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  return all.allInnerTexts();
 }
 
 /**

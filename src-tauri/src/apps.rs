@@ -72,21 +72,28 @@ pub fn new_asked(args: &[String]) -> Option<&'static str> {
 }
 
 /// A reminder named on a command line by another program — a desktop bar's widget, a launcher,
-/// a script — so it is ticked off, put back or shown through Skykeep's own edit path, and the
-/// change reaches Apple through the outbox as one made in Reminders does (#35):
-/// `--complete-reminder <id>`, `--uncomplete-reminder <id>`, or `--reminder <id>` (alone or
-/// with `--app reminders`) to open Reminders on it. Each also takes `--flag=<id>`.
+/// a script — so it is ticked off, put back, edited, deleted or shown through Skykeep's own edit
+/// path, and the change reaches Apple through the outbox as one made in Reminders does (#35):
+/// `--complete-reminder <id>`, `--uncomplete-reminder <id>`, `--delete-reminder <id>`, or
+/// `--reminder <id>` (alone or with `--app reminders`) to open Reminders on it. Each also takes
+/// `--flag=<id>`.
 ///
-/// And a new one (#49): `--create-reminder <title> [--list <list id>] [--due <unix seconds>]
+/// A new one (#49): `--create-reminder <title> [--list <list id>] [--due <unix seconds>]
 /// [--all-day] [--flagged]`, made exactly as one typed into Reminders — in the library at once,
 /// queued for Apple (`reminder_create`). Without `--list`, into the list last added to, as the
 /// quick capture does; `--all-day` only with a due date.
+///
+/// An edit: `--edit-reminder <id>` with one or more of `--title <text>`, `--notes <text>`,
+/// `--clear-notes`, `--due <unix seconds>`, `--clear-due`, `--all-day`, `--no-all-day`,
+/// `--flagged`, `--unflagged`, `--priority <0|1|5|9>` or `--list <list id>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReminderAsk {
     Complete(String),
     Uncomplete(String),
+    Delete(String),
     Show(String),
     Create(NewReminder),
+    Edit(EditReminder),
     /// Asked for wrongly: said on stderr, nothing made.
     Refused(String),
 }
@@ -99,6 +106,19 @@ pub struct NewReminder {
     pub due_at: Option<i64>,
     pub all_day: bool,
     pub flagged: bool,
+}
+
+/// Fields another program asks to change on an existing reminder (`--edit-reminder`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditReminder {
+    pub id: String,
+    pub title: Option<String>,
+    pub notes: Option<Option<String>>,
+    pub due_at: Option<Option<i64>>,
+    pub all_day: Option<bool>,
+    pub flagged: Option<bool>,
+    pub priority: Option<i64>,
+    pub list: Option<String>,
 }
 
 /// The value after `flag` (`flag <v>` or `flag=<v>`), if there is one that is not another flag.
@@ -119,9 +139,13 @@ pub fn reminder_asked(args: &[String]) -> Option<ReminderAsk> {
     if let Some(ask) = create_asked(args) {
         return Some(ask);
     }
+    if let Some(ask) = edit_asked(args) {
+        return Some(ask);
+    }
     value_of(args, "--complete-reminder")
         .map(ReminderAsk::Complete)
         .or_else(|| value_of(args, "--uncomplete-reminder").map(ReminderAsk::Uncomplete))
+        .or_else(|| value_of(args, "--delete-reminder").map(ReminderAsk::Delete))
         .or_else(|| value_of(args, "--reminder").map(ReminderAsk::Show))
 }
 
@@ -157,7 +181,9 @@ pub fn on_note(app: &AppHandle, ask: NoteAsk, this_launch: bool) {
         match ask {
             NoteAsk::Refused(why) => eprintln!("skykeep: {why}"),
             NoteAsk::Create { text, folder } => {
-                match crate::create_note_asked(&app, &text, folder.as_deref()).await {
+                match crate::commands::notes::create_note_asked(&app, &text, folder.as_deref())
+                    .await
+                {
                     Ok(guid) if this_launch => println!("{guid}"),
                     Ok(_) => {}
                     Err(e) => {
@@ -227,14 +253,16 @@ pub fn on_event(app: &AppHandle, ask: EventAsk, this_launch: bool) {
     tauri::async_runtime::spawn(async move {
         match ask {
             EventAsk::Refused(why) => eprintln!("skykeep: {why}"),
-            EventAsk::Create(new) => match crate::create_event_asked(&app, &new).await {
-                Ok(guid) if this_launch => println!("{guid}"),
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!("skykeep: {e}");
-                    quiet!("a command line's event could not be made: {e}");
+            EventAsk::Create(new) => {
+                match crate::commands::calendar::create_event_asked(&app, &new).await {
+                    Ok(guid) if this_launch => println!("{guid}"),
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!("skykeep: {e}");
+                        quiet!("a command line's event could not be made: {e}");
+                    }
                 }
-            },
+            }
         }
     });
 }
@@ -284,6 +312,122 @@ fn create_asked(args: &[String]) -> Option<ReminderAsk> {
     }))
 }
 
+/// `--edit-reminder`, if asked: the fields to change, or why the edit is refused.
+fn edit_asked(args: &[String]) -> Option<ReminderAsk> {
+    let id = flag_text(args, "--edit-reminder")?;
+    if id.trim().is_empty() {
+        return Some(ReminderAsk::Refused(
+            "--edit-reminder takes a reminder id.".into(),
+        ));
+    }
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let title = flag_text(args, "--title");
+    if title.as_deref().is_some_and(|t| t.trim().is_empty()) {
+        return Some(ReminderAsk::Refused("A reminder needs a title.".into()));
+    }
+    let raw_notes = flag_text(args, "--notes");
+    let clear_notes = has("--clear-notes");
+    if raw_notes.is_some() && clear_notes {
+        return Some(ReminderAsk::Refused(
+            "Use either --notes or --clear-notes, not both.".into(),
+        ));
+    }
+    let notes = if clear_notes {
+        Some(None)
+    } else {
+        raw_notes.map(Some)
+    };
+    let raw_due = value_of(args, "--due");
+    let clear_due = has("--clear-due");
+    if raw_due.is_some() && clear_due {
+        return Some(ReminderAsk::Refused(
+            "Use either --due or --clear-due, not both.".into(),
+        ));
+    }
+    let due_at = if clear_due {
+        Some(None)
+    } else if let Some(v) = raw_due {
+        match v.parse::<i64>() {
+            Ok(n) => Some(Some(n)),
+            Err(_) => {
+                return Some(ReminderAsk::Refused(format!(
+                    "--due takes Unix seconds (UTC), not \"{v}\"."
+                )))
+            }
+        }
+    } else {
+        None
+    };
+    let set_all_day = has("--all-day");
+    let clear_all_day = has("--no-all-day");
+    if set_all_day && clear_all_day {
+        return Some(ReminderAsk::Refused(
+            "Use either --all-day or --no-all-day, not both.".into(),
+        ));
+    }
+    if set_all_day && clear_due {
+        return Some(ReminderAsk::Refused(
+            "Use either --all-day or --clear-due, not both.".into(),
+        ));
+    }
+    let all_day = if set_all_day {
+        Some(true)
+    } else if clear_all_day {
+        Some(false)
+    } else {
+        None
+    };
+    let set_flagged = has("--flagged");
+    let clear_flagged = has("--unflagged");
+    if set_flagged && clear_flagged {
+        return Some(ReminderAsk::Refused(
+            "Use either --flagged or --unflagged, not both.".into(),
+        ));
+    }
+    let flagged = if set_flagged {
+        Some(true)
+    } else if clear_flagged {
+        Some(false)
+    } else {
+        None
+    };
+    let priority = match value_of(args, "--priority") {
+        Some(v) => match v.parse::<i64>() {
+            Ok(n @ (0 | 1 | 5 | 9)) => Some(n),
+            _ => {
+                return Some(ReminderAsk::Refused(format!(
+                    "--priority takes 0 (none), 1 (high), 5 (medium) or 9 (low), not \"{v}\"."
+                )))
+            }
+        },
+        None => None,
+    };
+    let list = value_of(args, "--list");
+    if title.is_none()
+        && notes.is_none()
+        && due_at.is_none()
+        && all_day.is_none()
+        && flagged.is_none()
+        && priority.is_none()
+        && list.is_none()
+    {
+        return Some(ReminderAsk::Refused(
+            "Say what to change on the reminder (--title, --notes, --due, --list, --flagged, --priority)."
+                .into(),
+        ));
+    }
+    Some(ReminderAsk::Edit(EditReminder {
+        id,
+        title,
+        notes,
+        due_at,
+        all_day,
+        flagged,
+        priority,
+        list,
+    }))
+}
+
 /// Do what [`reminder_asked`] found. A tick is made as the notification's Mark as Completed
 /// makes it (`crate::set_done`: shown and queued together, a repeating one moving to its next
 /// date), after the session is taken up again, so it reaches Apple even when this launch opened
@@ -295,7 +439,7 @@ fn create_asked(args: &[String]) -> Option<ReminderAsk> {
 pub fn on_reminder(app: &AppHandle, ask: ReminderAsk, this_launch: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let data = app.state::<crate::Data>();
+        let data = app.state::<crate::state::Data>();
         let (id, done) = match &ask {
             ReminderAsk::Complete(id) => (id, Some(true)),
             ReminderAsk::Uncomplete(id) => (id, Some(false)),
@@ -305,13 +449,43 @@ pub fn on_reminder(app: &AppHandle, ask: ReminderAsk, this_launch: bool) {
                 return;
             }
             ReminderAsk::Create(new) => {
-                match crate::create_reminder_asked(&app, new).await {
+                match crate::commands::reminders::create_reminder_asked(&app, new).await {
                     Ok(guid) if this_launch => println!("{guid}"),
                     Ok(_) => {}
                     Err(e) => {
                         eprintln!("skykeep: {e}");
                         quiet!("a command line's reminder could not be made: {e}");
                     }
+                }
+                return;
+            }
+            ReminderAsk::Edit(edit) => {
+                if let Err(e) = crate::commands::auth::auth_resume(
+                    app.clone(),
+                    app.state::<crate::state::Auth>(),
+                )
+                .await
+                {
+                    quiet!("the session could not be taken up for a command line's edit: {e}");
+                }
+                if let Err(e) = crate::commands::reminders::edit_reminder_asked(&app, edit).await {
+                    eprintln!("skykeep: {e}");
+                    quiet!("a command line's reminder could not be edited: {e}");
+                }
+                return;
+            }
+            ReminderAsk::Delete(id) => {
+                if let Err(e) = crate::commands::auth::auth_resume(
+                    app.clone(),
+                    app.state::<crate::state::Auth>(),
+                )
+                .await
+                {
+                    quiet!("the session could not be taken up for a command line's delete: {e}");
+                }
+                if let Err(e) = crate::commands::reminders::delete_reminder_asked(&app, id).await {
+                    eprintln!("skykeep: {e}");
+                    quiet!("a command line's reminder could not be deleted: {e}");
                 }
                 return;
             }
@@ -336,19 +510,27 @@ pub fn on_reminder(app: &AppHandle, ask: ReminderAsk, this_launch: bool) {
         if reminder.completed_at.is_some() == done {
             return;
         }
-        let auth = app.state::<crate::Auth>();
-        if let Err(e) = crate::auth_resume(app.clone(), app.state::<crate::Auth>()).await {
+        let auth = app.state::<crate::state::Auth>();
+        if let Err(e) =
+            crate::commands::auth::auth_resume(app.clone(), app.state::<crate::state::Auth>()).await
+        {
             quiet!("the session could not be taken up for a command line's tick: {e}");
         }
-        if let Err(e) =
-            crate::set_done(&auth, &data, &reminder.guid, &reminder.list_guid, done).await
+        if let Err(e) = crate::commands::reminders::set_done(
+            &auth,
+            &data,
+            &reminder.guid,
+            &reminder.list_guid,
+            done,
+        )
+        .await
         {
             quiet!("a command line's reminder could not be ticked: {e}");
             return;
         }
         // Reminders' window, if open, shows it at once.
         let report = crate::refresh::status_changed(&data.0, &["reminders"]).await;
-        app.emit(crate::SYNCED, &report).ok();
+        app.emit(crate::state::SYNCED, &report).ok();
     });
 }
 
@@ -524,8 +706,6 @@ fn make_as(
     .title(name)
     .inner_size(size.0, size.1)
     .min_inner_size(least.0, least.1)
-    // See-through when the theme asks for frosted (frost.rs): decided as it is made.
-    .transparent(crate::frost::make(app, label))
     // Shown by its own window_ready, once it has drawn: never a blank frame.
     .visible(false)
     .build();
@@ -534,7 +714,7 @@ fn make_as(
         Ok(w) => {
             crate::first_show::owe(&w);
             // The size and place it was left at, now that it is made (#62).
-            crate::restore_window_state(&w);
+            crate::windows::restore_window_state(&w);
             // Its title bar in the appearance chosen, not the system's, from its first frame.
             crate::appearance::dress(&w);
             w
@@ -557,7 +737,7 @@ fn make_as(
         let (w, id) = (window.clone(), app_id(app, key));
         app.run_on_main_thread(move || own_app_id(&w, id)).ok();
     }
-    if crate::tiling_compositor() {
+    if crate::windows::tiling_compositor() {
         window.set_decorations(false).ok();
     }
     // On Windows, its own taskbar button, before it is ever shown (taskbar.rs).
@@ -720,7 +900,7 @@ const REVEAL: &str = "quince://reveal";
 /// (the sign-in while signed out). Skykeep is the account; the six apps are the apps
 /// (ARCHITECTURE.md, Desktop shell).
 pub fn open_skykeep(app: &AppHandle) {
-    crate::show_window(app);
+    crate::windows::show_window(app);
 }
 
 /// When the whole-library window last lost the focus (`main_focused`).
@@ -885,7 +1065,7 @@ fn note_window_label(guid: &str) -> Option<String> {
 /// A note opened in a window of its own, as Notes on a Mac opens one: a note double-clicked in
 /// the list "opens in its own window" (support.apple.com/guide/notes/apd8b73d28be/mac), and
 /// Window > Open Note in New Window does it for the selected one. The note alone, with its
-/// bar; kept in front only when the person asks (the page's Keep on Top). One per note: asked
+/// bar. One per note: asked
 /// again, the one there comes forward. Made as an app's window is (`make`): hidden until drawn,
 /// then put back at the size and place the last note window was left (lib.rs: the window-state
 /// plugin knows them all as one, outside its window-ready hook, #62). Closed, it is closed for
@@ -902,18 +1082,11 @@ pub async fn note_window_open(app: AppHandle, guid: String) -> Result<(), String
         show(&w);
         return Ok(());
     }
-    // Kept in front is asked of the window manager; a Wayland session has no way to ask it, so
-    // the page offers it only where it can be done.
-    let top = if crate::wayland_session() {
-        ""
-    } else {
-        "&top=1"
-    };
     make_as(
         &app,
         "notes",
         &label,
-        &format!("&float={guid}{top}"),
+        &format!("&float={guid}"),
         (460.0, 580.0),
         (300.0, 240.0),
     );
@@ -1100,6 +1273,14 @@ mod tests {
             Some(ReminderAsk::Uncomplete("R2".into()))
         );
         assert_eq!(
+            reminder_asked(&args(&["skykeep", "--delete-reminder", "R4"])),
+            Some(ReminderAsk::Delete("R4".into()))
+        );
+        assert_eq!(
+            reminder_asked(&args(&["skykeep", "--delete-reminder=R5"])),
+            Some(ReminderAsk::Delete("R5".into()))
+        );
+        assert_eq!(
             reminder_asked(&args(&[
                 "skykeep",
                 "--app",
@@ -1270,6 +1451,110 @@ mod tests {
             vec!["skykeep", "--create-reminder="],
             vec!["skykeep", "--create-reminder", "   "],
             vec!["skykeep", "--create-reminder", "x", "--due", "tomorrow"],
+        ] {
+            assert!(
+                matches!(reminder_asked(&args(&bad)), Some(ReminderAsk::Refused(_))),
+                "{bad:?} should be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn another_program_can_edit_a_reminder() {
+        assert_eq!(
+            reminder_asked(&args(&[
+                "skykeep",
+                "--edit-reminder",
+                "R1",
+                "--title",
+                "Call bank",
+                "--notes",
+                "Bring ID",
+                "--due",
+                "1795000000",
+                "--all-day",
+                "--flagged",
+                "--priority",
+                "1",
+                "--list",
+                "L2"
+            ])),
+            Some(ReminderAsk::Edit(EditReminder {
+                id: "R1".into(),
+                title: Some("Call bank".into()),
+                notes: Some(Some("Bring ID".into())),
+                due_at: Some(Some(1_795_000_000)),
+                all_day: Some(true),
+                flagged: Some(true),
+                priority: Some(1),
+                list: Some("L2".into()),
+            }))
+        );
+        assert_eq!(
+            reminder_asked(&args(&[
+                "skykeep",
+                "--edit-reminder=R2",
+                "--clear-notes",
+                "--clear-due",
+                "--no-all-day",
+                "--unflagged",
+                "--title=--dash"
+            ])),
+            Some(ReminderAsk::Edit(EditReminder {
+                id: "R2".into(),
+                title: Some("--dash".into()),
+                notes: Some(None),
+                due_at: Some(None),
+                all_day: Some(false),
+                flagged: Some(false),
+                priority: None,
+                list: None,
+            }))
+        );
+        for bad in [
+            vec!["skykeep", "--edit-reminder"],
+            vec!["skykeep", "--edit-reminder="],
+            vec!["skykeep", "--edit-reminder", "R1"],
+            vec!["skykeep", "--edit-reminder", "R1", "--title", "   "],
+            vec!["skykeep", "--edit-reminder", "R1", "--due", "tomorrow"],
+            vec![
+                "skykeep",
+                "--edit-reminder",
+                "R1",
+                "--due",
+                "10",
+                "--clear-due",
+            ],
+            vec![
+                "skykeep",
+                "--edit-reminder",
+                "R1",
+                "--all-day",
+                "--clear-due",
+            ],
+            vec![
+                "skykeep",
+                "--edit-reminder",
+                "R1",
+                "--all-day",
+                "--no-all-day",
+            ],
+            vec![
+                "skykeep",
+                "--edit-reminder",
+                "R1",
+                "--notes",
+                "a",
+                "--clear-notes",
+            ],
+            vec![
+                "skykeep",
+                "--edit-reminder",
+                "R1",
+                "--flagged",
+                "--unflagged",
+            ],
+            vec!["skykeep", "--edit-reminder", "R1", "--priority", "3"],
         ] {
             assert!(
                 matches!(reminder_asked(&args(&bad)), Some(ReminderAsk::Refused(_))),

@@ -1,5 +1,6 @@
 package io.github.yashwanthkamireddi.skykeep.ui
 
+import io.github.yashwanthkamireddi.skykeep.ui.shell.Tab
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -8,9 +9,10 @@ import org.junit.Test
 import org.w3c.dom.Element
 
 /**
- * Each app's launcher entry opens that app's tab, and Skykeep's own entry opens no tab of its
- * own (the person stays where they were). Read from AndroidManifest.xml itself, so an entry added
- * there with a value [tabFor] doesn't know fails here rather than opening Home on a phone.
+ * Each app's launcher entry opens that app's tab, and iCloud Sync's own entry opens no tab of
+ * its own (the person stays where they were). Read from AndroidManifest.xml itself, so an entry
+ * added there with a value [tabFor] doesn't know fails here rather than opening the wrong tab
+ * on a phone. The per-app entries are fork-only code (upstream removed them in v0.3.0).
  */
 class LaunchersTest {
   private val android = "http://schemas.android.com/apk/res/android"
@@ -36,11 +38,14 @@ class LaunchersTest {
     )
   }
 
-  @Test fun eachTabButHomeHasAnEntry() {
-    assertEquals(Tab.entries - Tab.Home, aliases().values.map { tabFor(it) })
+  @Test fun theFourAppsWithEntriesAreTheFourTabs() {
+    assertEquals(
+      setOf(Tab.Reminders, Tab.Notes, Tab.Photos, Tab.Drive),
+      aliases().values.map { tabFor(it) }.toSet(),
+    )
   }
 
-  @Test fun skykeepsOwnEntryLeavesTheTabAsItWas() {
+  @Test fun icloudSyncsOwnEntryLeavesTheTabAsItWas() {
     assertNull(tabFor(null))
     assertNull(tabFor(""))
     assertNull(tabFor("home"))

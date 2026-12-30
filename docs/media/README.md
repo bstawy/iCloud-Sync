@@ -5,6 +5,7 @@ Every image the top-level `README.md` shows lives here. They're taken from the r
 ```sh
 node .uiverify/readme-shots.mjs                  # every still, the hero and the social preview
 node .uiverify/readme-shots.mjs notes hero       # only those scenes
+PNG=1 OUT=~/shots node .uiverify/readme-shots.mjs   # full 2x PNGs, not scaled down, for posts
 PORT=4330 node .uiverify/readme-shots.mjs        # preview on another port
 ICONS=~/icons node .uiverify/readme-shots.mjs    # a new icon set: ~/icons/<app>.png (LOGO=file.png for the logo)
 POSTER_FONT=path/to/InstrumentSans.ttf node .uiverify/readme-shots.mjs social   # the preview's type
@@ -24,7 +25,8 @@ Needs ImageMagick (and ffmpeg for the opt-in `hero-anim` scene). Each app still 
 | `contacts-light.webp`, `contacts-dark.webp` | Contacts with photos, lists, and a full card with related names | 200 KB |
 | `drive-light.webp`, `drive-dark.webp` | A folder in grid view with picture and document thumbnails | 200 KB |
 | `photos-light.webp`, `photos-dark.webp` | The library by month, with videos, favourites and albums | 200 KB |
-| `icons/{notes,reminders,calendar,contacts,drive,photos}.png` | The six app icons the README's table shows at 64 px, written at 128 px from the `ICONS` set (scene `icons`) | 30 KB |
+| `connections-light.webp`, `connections-dark.webp` | An AI app asking to add three reminders, on Skykeep's own card with Deny and Allow, in a 1000 × 640 window | 200 KB |
+| `icons/{notes,reminders,calendar,contacts,drive,photos}.png` | The six app icons the README's app grid shows at 24 px, written at 128 px from the `ICONS` set (scene `icons`) | 30 KB |
 | `icons/logo.png` | The README's header logo (shown at 96 px), written at 192 px from `LOGO` (scene `icons`) | 30 KB |
 | `social-preview.png` | GitHub's social preview, 1280 × 640: the name, the line, one Notes window and three app icons. Not shown in the README; set by hand in the repository's settings (Social preview) | under 1 MB |
 | `screenshots/{skykeep,notes,reminders,calendar,photos}-light.png` | The metainfo's screenshots (Flathub, GNOME Software, Discover): the window alone with its own shadow on a transparent canvas, no backdrop and no words, at most 2000 × 1400. `skykeep-light.png` is still the earlier framed shot until the `settings` scene is re-run | 1 MB |
@@ -43,6 +45,6 @@ Needs ImageMagick (and ffmpeg for the opt-in `hero-anim` scene). Each app still 
 
 | File | Shows |
 |---|---|
-| `android/home-light.webp`, `android/home-dark.webp` | Home: the account, each app's sync, the floating tab bar |
+| `android/calendar-light.webp`, `android/calendar-dark.webp` | Calendar: the month, with the day's events under it |
 | `android/notes-light.webp`, `android/notes-dark.webp` | Notes grouped by when they changed, pinned first |
 | `android/photos-light.webp`, `android/photos-dark.webp` | The library by month |

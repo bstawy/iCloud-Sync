@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { engine, engineName } from "./engine.mjs";
-import { SERVICES, installStub, openPane, openSettings } from "./stub.mjs";
+import { SERVICES, choices, installStub, openPane, openSettings } from "./stub.mjs";
 import { seedConnections } from "./connections-fixture.mjs";
 
 const BASE = process.env.URL ?? process.env.BASE ?? "http://localhost:4173";
@@ -64,10 +64,13 @@ const nameField = (page) => sheet(page).getByLabel("Name", { exact: true });
   // What it can use: every service Off, what a level means said under it.
   await sheet(page).getByRole("heading", { name: "What can Cursor use?" }).waitFor();
   const levels = sheet(page).locator(".picker-value");
-  ok((await levels.allInnerTexts()).every((v) => v === "Off") && (await levels.count()) === 4, "four services, every one Off to start");
+  ok((await levels.allInnerTexts()).every((v) => v === "Off") && (await levels.count()) === 6, "six services, every one Off to start");
   ok((await sheet(page).innerText()).includes("What Cursor reads goes to Cursor's servers, under its privacy policy. Skykeep can't see what Cursor does with it."),
     "where what it reads goes, plainly");
-  ok((await sheet(page).innerText()).includes("Locked notes are never included."), "locked notes never");
+  ok((await sheet(page).innerText()).includes("Locked notes and hidden photos are never included."), "locked notes and hidden photos never");
+  await sheet(page).getByRole("button", { name: "Drive access" }).click();
+  ok((await choices(page)).map((c) => c.replace("✓", "").trim()).join() === "Off,Read Only", "Drive can be read and nothing more");
+  await page.keyboard.press("Escape");
   await sheet(page).getByRole("button", { name: "Notes access" }).click();
   await page.getByRole("option", { name: "Read and Add" }).click();
   ok((await sheet(page).innerText()).includes("Can see your notes and add new ones. Can't change or delete."), "a level chosen says what it lets the app do");
@@ -89,7 +92,10 @@ const nameField = (page) => sheet(page).getByLabel("Name", { exact: true });
   ok(code.includes('"mcpServers"') && code.includes('"SKYKEEP_CONNECTION": "skc1_c1_') && code.includes('"args": ["mcp"]'), "the setup Cursor reads, tidy, with this connection's own key");
   ok(code.includes("••••") && !code.includes("0123456789abcdef0123456789abcdef"), "the key masked on screen, so a screenshot gives nothing away");
   const steps = await sheet(page).locator(".connect-steps > li").allInnerTexts();
-  ok(steps.length === 3 && steps[0].includes("~/.cursor/mcp.json") && steps[2].includes("restart Cursor"), "Cursor's own steps, numbered");
+  // Each app's file where it is on this system: Edge runs these on Windows (windows.yml), where
+  // the window says "Windows" and the paths are Windows' own (ConnectionAdd's FILES).
+  const win = await page.evaluate(() => /Windows/.test(navigator.userAgent));
+  ok(steps.length === 3 && steps[0].includes(win ? "%USERPROFILE%\\.cursor\\mcp.json" : "~/.cursor/mcp.json") && steps[2].includes("restart Cursor"), "Cursor's own steps, numbered");
   ok((await sheet(page).innerText()).includes("Shown only now. It holds this app's own key."), "said: shown only now");
   await sheet(page).getByRole("button", { name: "Copy" }).click();
   await sheet(page).getByRole("button", { name: "Copied" }).waitFor({ timeout: 3000 });
@@ -125,7 +131,9 @@ const nameField = (page) => sheet(page).getByLabel("Name", { exact: true });
   await sheet(page).getByRole("heading", { name: "Set Up Claude" }).waitFor();
   const steps = await sheet(page).locator(".connect-steps > li").allInnerTexts();
   ok(steps[0].includes("In Claude, open Settings › Developer and choose Edit Config.") && steps[2].includes("quit Claude completely"), "Claude Desktop: where to paste, in its own words");
-  ok((await sheet(page).innerText()).includes("~/.config/Claude/claude_desktop_config.json"), "and the file, should Edit Config be hard to find");
+  const win = await page.evaluate(() => /Windows/.test(navigator.userAgent));
+  ok((await sheet(page).innerText()).includes(win ? "%APPDATA%\\Claude\\claude_desktop_config.json" : "~/.config/Claude/claude_desktop_config.json"),
+    "and the file, should Edit Config be hard to find");
   await page.keyboard.press("Escape");
   await sheet(page).waitFor({ state: "detached" });
   ok((await page.locator("#pane-connections .connect-row", { hasText: "Claude" }).count()) === 2, "closed early, the app stays added (not used yet)");

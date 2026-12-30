@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SignIn, sentence } from "./screens/SignIn";
 import { CodeEntry } from "./screens/CodeEntry";
-import { Library } from "./screens/Library";
+import { Library, type NeedsSignIn } from "./screens/Library";
 import { ImportSheet } from "./components/ImportSheet";
+import { ConfirmSheet } from "./components/Confirm";
 import { StatusLine } from "./components/StatusLine";
-import { dismissToast, toast } from "./components/Toast";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { api, messageOf, NEEDS_CODE, NEEDS_SIGNIN } from "./lib/ipc";
+import { api, messageOf, NEEDS_CODE, NEEDS_SIGNIN, SIGNED_IN } from "./lib/ipc";
 import { useI18n } from "./lib/i18n";
 
 type Phase = "checking" | "signin" | "code" | "library";
@@ -25,7 +25,15 @@ export default function App() {
   // Why the stored session could not be taken up, said once on the sign-in screen.
   const [why, setWhy] = useState<string | null>(null);
   /** Apple signed the session out while the library was open (see NEEDS_SIGNIN below). */
+  /** The password isn't remembered here, by choice: a lapse is expected, not Apple's doing. */
+  const [asksPassword, setAsksPassword] = useState(false);
   const [lapsed, setLapsed] = useState(false);
+  // The library is still here behind a lapsed session: the sign-in and code screens offer the
+  // way back to it. Changes made there stay queued until the session is renewed, as before.
+  const kept = lapsed || codeLapse;
+  /** A sign-in completed in this window: the one moment Open at Login is asked about. */
+  const [signedInHere, setSignedInHere] = useState(false);
+  const [askLogin, setAskLogin] = useState(false);
   // The window is shown once the first real screen (the library, or sign-in) is in the page:
   // never the session check before it (see window_ready, lib.rs). Said as soon as React has
   // put it there, not after an animation frame: the window is hidden until then, and a hidden
@@ -126,36 +134,65 @@ export default function App() {
       void stop.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
-  // Said where everything passing is said, over the foot of the content: drawn above the
-  // library, it pushed the whole window down and cut off the sidebar's foot. It stays until
-  // put away; Sign In is on it.
-  const { t } = useI18n();
   useEffect(() => {
-    if (!lapsed || phase !== "library") return undefined;
-    const id = toast({
-      message: `${why ? sentence(why) : t("account.appleSignedOut")} ${t("account.localCopyKept")}`,
-      tone: "error",
-      duration: null,
-      action: { label: t("signin.signIn"), run: () => setPhase("signin") },
+    if (lapsed) api.status().then((s) => setAsksPassword(s.rememberPassword === false), () => {});
+  }, [lapsed]);
+  // Signed in again, here or in another window: nothing is lapsed any more.
+  useEffect(() => {
+    const stop = listen(SIGNED_IN, () => {
+      setLapsed(false);
+      setCodeLapse(false);
+      setWhy(null);
     });
-    return () => dismissToast(id);
-  }, [lapsed, phase, why, t]);
-
-  useEffect(() => {
-    if (!codeLapse || phase !== "library") return undefined;
-    const id = toast({
-      message: t("account.signInAgain"),
-      duration: null,
-      action: {
-        label: t("signin.signIn"),
+    return () => {
+      void stop.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, []);
+  // What the library says while the session is over, and what its Sign In opens. A code is all
+  // Apple wants where both were heard: the password was just taken.
+  const { t } = useI18n();
+  const needsSignIn = useMemo<NeedsSignIn | null>(() => {
+    if (codeLapse)
+      return {
+        message: t("account.signInAgain"),
         run: () => {
           setCodeRequest("now");
           setPhase("code");
         },
+      };
+    if (lapsed && asksPassword && !why) return { message: t("account.signInAgain"), run: () => setPhase("signin") };
+    if (lapsed)
+      return {
+        message: `${why ? sentence(why) : t("account.appleSignedOut")} ${t("account.localCopyKept")}`,
+        ended: true,
+        run: () => setPhase("signin"),
+      };
+    return null;
+  }, [codeLapse, lapsed, asksPassword, why, t]);
+
+  // Once, after the first sign-in on this computer: without Open at Login nothing runs after a
+  // restart, so reminders don't ring and changes wait until Skykeep is opened. Asked only where
+  // the switch would do what it says: Skykeep keeps the entry itself (not the Flatpak), the
+  // desktop runs it, and nothing else (Task Manager, a policy) holds it.
+  useEffect(() => {
+    if (!signedInHere || phase !== "library") return undefined;
+    let cancelled = false;
+    api.loginItem().then(
+      (l) => {
+        if (!cancelled && !l.asked && !l.on && l.available !== false && l.honoured && !l.elsewhere) setAskLogin(true);
       },
-    });
-    return () => dismissToast(id);
-  }, [codeLapse, phase, t]);
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [signedInHere, phase]);
+  const answerLogin = (open: boolean) => {
+    setAskLogin(false);
+    setSignedInHere(false);
+    if (open) void api.loginItemSet(true).catch(() => {});
+    void api.loginItemAnswered().catch(() => {});
+  };
 
   // Signed out, the window starts over: nothing of the account is left in its memory either —
   // no picture, no list, no cached answer — for whoever signs in next.
@@ -171,24 +208,32 @@ export default function App() {
   if (phase === "library")
     return (
       <>
-        <div className="app-ground" aria-hidden="true" />
-        <Library onSignOut={signOut} onShown={libraryShown} />
+        <Library onSignOut={signOut} onShown={libraryShown} needsSignIn={needsSignIn} />
         <ImportSheet />
+        {askLogin && (
+          <ConfirmSheet
+            title={t("settings.openAtLoginAsk")}
+            choices={[{ label: t("settings.openAtLogin"), value: true, primary: true, focus: true }]}
+            cancelLabel={t("signin.notNow")}
+            onAnswer={() => answerLogin(true)}
+            onCancel={() => answerLogin(false)}
+          />
+        )}
       </>
     );
 
   return (
     <div className="shell">
-      <div className="app-ground" aria-hidden="true" />
       {phase === "checking" && <StatusLine tone="pending">{t("common.checkingSession")}</StatusLine>}
       {phase === "signin" && (
         <SignIn
-          onCancel={lapsed ? () => setPhase("library") : undefined}
+          onCancel={kept ? () => setPhase("library") : undefined}
           notice={why}
           onResult={(r) => {
             setLapsed(false);
             setCodeLapse(false);
             setCodeRequest(undefined);
+            if (r === "complete") setSignedInHere(true);
             setPhase(r === "complete" ? "library" : "code");
           }}
         />
@@ -197,10 +242,13 @@ export default function App() {
         <CodeEntry
           request={codeRequest}
           onVerified={() => {
+            setLapsed(false);
             setCodeLapse(false);
+            setSignedInHere(true);
             setPhase("library");
           }}
           onCancel={() => setPhase("signin")}
+          onNotNow={kept ? () => setPhase("library") : undefined}
         />
       )}
     </div>

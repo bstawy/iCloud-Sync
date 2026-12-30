@@ -7,7 +7,7 @@
 // The folder itself is FUSE, on Linux only; on Windows it waits for the Cloud Files API.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_variables))]
 
-use crate::{Auth, Data};
+use crate::state::{Auth, Data};
 use quince_core::drive::DriveItem;
 use quince_vfs::{Fut, Remote, Store};
 use std::collections::HashMap;
@@ -53,11 +53,14 @@ struct AppRemote {
     links: Arc<quince_icloud::drive_parts::Links>,
 }
 
-/// The session's address for one Apple service, with the auth lock let go first.
+/// The session's address for one Apple service, with the auth lock let go first. Nothing while
+/// iCloud Drive is turned off in Settings' Apps Using iCloud: the folder then serves what is
+/// kept here, as it does offline, and what it wrote waits to be sent until it is back on.
 async fn context(
     app: &AppHandle,
     service: &str,
 ) -> Result<(reqwest::Client, String, Vec<(String, String)>), String> {
+    quince_sync::switch::ensure_on(&app.state::<Data>().0, "drive").await?;
     let auth = app.state::<Auth>();
     let client = auth.client.lock().await;
     let root = client
@@ -72,13 +75,29 @@ async fn context(
 /// (a name or a size Drive won't take, someone else's share) is; Drive busy, the network, a
 /// sign-in to renew are of the moment, and the folder tries again.
 fn failed(e: quince_icloud::Error) -> quince_vfs::Failed {
-    let settled =
-        matches!(e, quince_icloud::Error::Refused(_)) && !quince_icloud::drive::transient(&e);
-    if settled {
+    if matches!(e, quince_icloud::Error::NotFound) {
+        return quince_vfs::Failed::gone(e.to_string());
+    }
+    // Not when the connection went as it was being filed: tried again once it is back, when a
+    // copy already there is found by its bytes.
+    let unsure =
+        matches!(&e, quince_icloud::Error::Refused(m) if m == quince_icloud::drive::FILED_UNSURE);
+    let settled = matches!(e, quince_icloud::Error::Refused(_))
+        && !unsure
+        && !quince_icloud::drive::transient(&e);
+    let failed = if settled {
         quince_vfs::Failed::settled(e.to_string())
     } else {
-        e.to_string().into()
-    }
+        quince_vfs::Failed::from(e.to_string())
+    };
+    failed.of_kind(e.kind())
+}
+
+/// iCloud with no room for a file: said as that, in the reader's language, and tried again as
+/// the folder retries.
+fn icloud_full() -> quince_vfs::Failed {
+    quince_vfs::Failed::from("Your iCloud storage is full. It uploads when there's room.")
+        .of_kind(quince_core::problem::Kind::QuotaFull)
 }
 
 pub(crate) async fn uploads(app: &AppHandle) -> reqwest::Client {
@@ -93,13 +112,48 @@ pub fn drive_remote(app: &AppHandle) -> Arc<dyn Remote> {
     })
 }
 
+/// The iCloud Drive folder's keeper, while the folder is up.
+#[cfg(target_os = "linux")]
+fn keeper() -> Option<quince_vfs::fuse::Keeper> {
+    KEEPER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Whether a Drive file's contents are all on this computer. `None` where that can't be told
+/// from here: on Windows the files are Explorer's own.
+pub fn file_here(item: &DriveItem) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(keeper().is_some_and(|k| k.here(item)))
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// The first `most` bytes of a Drive file, for a connection (connections.rs): through the
+/// folder and what it keeps while it is up, else the same bytes of it asked of Apple by the
+/// session the app is signed in with, kept nowhere.
+pub async fn file_bytes(app: AppHandle, item: DriveItem, most: u64) -> Result<Vec<u8>, String> {
+    // Empty: nothing to fetch, and Apple answers asking for it with a 400.
+    if item.size == Some(0) {
+        return Ok(Vec::new());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(keeper) = keeper() {
+        return keeper.read(&item, most).await;
+    }
+    drive_remote(&app).read(&item, 0, most).await
+}
+
 impl Remote for AppRemote {
     fn list(&self, folder: &str) -> Fut<Vec<DriveItem>> {
         let (app, folder) = (self.app.clone(), folder.to_string());
         Box::pin(async move {
             let (http, root, params) = context(&app, "drivews").await?;
             let asked_for = crate::asked_as(&params);
-            let pass = crate::drive_pass(&folder);
+            let pass = crate::state::drive_pass(&folder);
             let _one = pass.lock().await;
             let items = quince_icloud::drive::fetch_folder(&http, &root, params, &folder)
                 .await
@@ -108,7 +162,7 @@ impl Remote for AppRemote {
             // only in the library of the account whose session read it.
             let data = app.state::<Data>();
             let mut library = data.0.lock().await;
-            crate::owned_by(&library, asked_for.as_deref())?;
+            crate::accounts::owned_by(&library, asked_for.as_deref())?;
             quince_icloud::drive::store_folder(&mut library, &folder, &items)
                 .map_err(|e| e.to_string())?;
             Ok(items)
@@ -170,7 +224,7 @@ impl Remote for AppRemote {
                 .to_string();
             if let Ok(s) = quince_icloud::drive::storage(&http, &setup, params.clone()).await {
                 if s.total_bytes > 0 && s.used_bytes.saturating_add(len) > s.total_bytes {
-                    return Err("Your iCloud storage is full. It uploads when there's room.".into());
+                    return Err(icloud_full());
                 }
             }
             let progress: quince_icloud::drive::Progress = Arc::new(|_, _| {});
@@ -206,9 +260,7 @@ impl Remote for AppRemote {
                     .to_string();
                 if let Ok(s) = quince_icloud::drive::storage(&http, &setup, params.clone()).await {
                     if s.total_bytes > 0 && s.used_bytes.saturating_add(grows) > s.total_bytes {
-                        return Err(
-                            "Your iCloud storage is full. It uploads when there's room.".into()
-                        );
+                        return Err(icloud_full());
                     }
                 }
             }
@@ -256,9 +308,24 @@ impl Remote for AppRemote {
         })
     }
 
+    /// Apple's own word that `item` is gone: missing from its folder, or the folder itself gone
+    /// (a file deleted with its folder, here or on another device). Anything else is unknown.
+    fn absent(&self, item: &DriveItem) -> Fut<bool> {
+        let (app, item) = (self.app.clone(), item.clone());
+        Box::pin(async move {
+            let folder = item.parent_id.clone().ok_or("no folder")?;
+            let (http, root, params) = context(&app, "drivews").await?;
+            match quince_icloud::drive::fetch_folder(&http, &root, params, &folder).await {
+                Ok(items) => Ok(!items.iter().any(|i| i.drivewsid == item.drivewsid)),
+                Err(quince_icloud::Error::NotFound) => Ok(true),
+                Err(e) => Err(e.to_string()),
+            }
+        })
+    }
+
     fn thumbnails(&self, folder: &str) -> Fut<HashMap<String, Vec<u8>>> {
         let (app, folder) = (self.app.clone(), folder.to_string());
-        Box::pin(async move { crate::folder_thumbnails(&app, &folder).await })
+        Box::pin(async move { crate::commands::drive::folder_thumbnails(&app, &folder).await })
     }
 
     fn read(&self, item: &DriveItem, offset: u64, len: u64) -> Fut<Vec<u8>> {
@@ -315,7 +382,7 @@ impl AppStore {
         &self,
         read: impl FnOnce(&mut MountReader, &crate::library_lock::Reader) -> Option<T>,
     ) -> Option<T> {
-        let dir = crate::state_dir(&self.app);
+        let dir = crate::state::state_dir(&self.app);
         let mut held = self
             .reader
             .lock()
@@ -402,10 +469,23 @@ impl Which {
 fn place(app: &AppHandle, which: Which) -> PathBuf {
     let data = app.state::<Data>();
     let library = data.0.blocking_lock();
+    place_by(app, &library, which)
+}
+
+/// The folders that are iCloud itself, on or off, by the `library` held: where each goes,
+/// its place in the home folder when none was chosen (nothing is written down then).
+pub fn synced(app: &AppHandle, library: &quince_core::Library) -> Vec<PathBuf> {
+    [Which::Drive, Which::Photos]
+        .map(|which| place_by(app, library, which))
+        .to_vec()
+}
+
+fn place_by(app: &AppHandle, library: &quince_core::Library, which: Which) -> PathBuf {
     library
         .state(which.path_key())
         .ok()
         .flatten()
+        .filter(|p| !p.is_empty())
         .map(PathBuf::from)
         .or_else(|| app.path().home_dir().ok().map(|h| h.join(which.folder())))
         .unwrap_or_else(|| PathBuf::from(which.folder()))
@@ -486,14 +566,14 @@ fn refusal(
         );
     }
     if nested(data) {
-        return Some("That folder holds Skykeep’s own data. Choose another one.".into());
+        return Some("That folder holds iCloud Sync’s own data. Choose another one.".into());
     }
     if at.exists() && !at.is_dir() {
         return Some(format!("{} is a file. Choose a folder.", at.display()));
     }
     if std::fs::read_dir(at).is_ok_and(|mut e| e.next().is_some()) {
         return Some(format!(
-            "{} already has files in it that aren’t Skykeep’s. Choose an empty folder.",
+            "{} already has files in it that aren’t iCloud Sync’s. Choose an empty folder.",
             at.display()
         ));
     }
@@ -532,6 +612,85 @@ pub struct FolderStatus {
     pub chosen: bool,
     /// Where it was before it moved, when files downloaded there were left behind.
     pub left: Option<String>,
+    /// All of it kept on this computer: the choice, and how far it has come (the Drive folder,
+    /// while it is up).
+    pub keep_all: Option<KeepAll>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepAll {
+    pub on: bool,
+    #[serde(flatten)]
+    pub progress: quince_vfs::keeping::Progress,
+}
+
+/// Where the choice to keep all of iCloud Drive is kept in the library's state (Windows; on
+/// Linux it is among what the folder's own cache keeps).
+#[cfg(windows)]
+const KEEP_ALL_KEY: &str = "drive_keep_all";
+
+/// All of iCloud Drive kept on this computer, as the folder that is up has it.
+fn keeps_all() -> Option<KeepAll> {
+    #[cfg(target_os = "linux")]
+    {
+        let keeper = KEEPER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        keeper.as_ref().map(|k| KeepAll {
+            on: k.keeps_all(),
+            progress: k.progress(),
+        })
+    }
+    #[cfg(windows)]
+    {
+        let cloud = CLOUD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cloud
+            .iter()
+            .find(|(which, ..)| *which == Which::Drive)
+            .map(|(_, _, folder)| KeepAll {
+                on: folder.keeps_all(),
+                progress: folder.progress(),
+            })
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    None
+}
+
+/// All of iCloud Drive kept on this computer, files added later on other devices too, or back to
+/// files coming down as they are opened. Remembered for the next start.
+#[tauri::command]
+pub async fn drive_keep_all(on: bool, app: AppHandle) -> Result<FolderStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        if let Some(keeper) = KEEPER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            keeper.keep_all(on);
+        }
+        #[cfg(windows)]
+        {
+            // Written down first: a choice that cannot be remembered is not made.
+            app.state::<Data>()
+                .0
+                .blocking_lock()
+                .set_state(KEEP_ALL_KEY, if on { "1" } else { "0" })
+                .map_err(|e| e.to_string())?;
+            let cloud = CLOUD
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for (_, _, folder) in cloud.iter().filter(|(w, ..)| *w == Which::Drive) {
+                folder.keep_all(on);
+            }
+        }
+        Ok(status(&app, Which::Drive, None))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(target_os = "linux")]
@@ -616,7 +775,7 @@ fn start(app: &AppHandle, which: Which, at: &std::path::Path) -> Result<(), Stri
     let rt = tauri::async_runtime::handle().inner().clone();
     let mut fs = match which {
         Which::Drive => {
-            let dir = crate::state_dir(app).join("drive-cache");
+            let dir = crate::state::state_dir(app).join("drive-cache");
             let cache = quince_vfs::Cache::new(&dir)
                 .map_err(|e| e.to_string())?
                 .with_budget(budget(&dir));
@@ -629,12 +788,12 @@ fn start(app: &AppHandle, which: Which, at: &std::path::Path) -> Result<(), Stri
             });
             // What is written here waits beside the library (owner-only) until Apple has it.
             quince_vfs::fuse::DriveFs::new(remote, Arc::new(AppStore::new(app.clone())), cache, rt)
-                .with_writes(&crate::state_dir(app).join("drive-writes"))
+                .with_writes(&crate::state::state_dir(app).join("drive-writes"))
                 .map_err(|e| e.to_string())?
         }
         Which::Photos => {
             // Read through the app's own photo cache; the folder keeps no second copy.
-            let unused = crate::state_dir(app).join("photos-folder-cache");
+            let unused = crate::state::state_dir(app).join("photos-folder-cache");
             let cache = Arc::new(quince_vfs::Cache::new(&unused).map_err(|e| e.to_string())?);
             // Photos added here wait beside the library (owner-only) until Photos has them.
             quince_vfs::fuse::DriveFs::new(
@@ -644,7 +803,7 @@ fn start(app: &AppHandle, which: Which, at: &std::path::Path) -> Result<(), Stri
                 rt,
             )
             .add_only()
-            .with_writes(&crate::state_dir(app).join("photos-folder-writes"))
+            .with_writes(&crate::state::state_dir(app).join("photos-folder-writes"))
             .map_err(|e| e.to_string())?
         }
     };
@@ -681,12 +840,20 @@ fn stop(which: Which) {
         go
     };
     if which == Which::Drive {
-        *WRITES
+        let writes = WRITES
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        *KEEPER
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(writes) = writes {
+            writes.let_closes_land();
+        }
+        let keeper = KEEPER
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(keeper) = keeper {
+            keeper.stop();
+        }
     }
     for (_, at, session) in gone {
         drop(session);
@@ -730,7 +897,7 @@ fn start(app: &AppHandle, which: Which, at: &std::path::Path) -> Result<(), Stri
                 Arc::new(AppStore::new(app.clone())),
                 rt,
                 // Saved files are copied here before they are sent, beside the library.
-                crate::state_dir(app).join("drive-sending"),
+                crate::state::state_dir(app).join("drive-sending"),
             ),
             "iCloud Drive",
         ),
@@ -741,12 +908,15 @@ fn start(app: &AppHandle, which: Which, at: &std::path::Path) -> Result<(), Stri
                 Arc::new(crate::mount_photos::PhotosRemote(app.clone())),
                 Arc::new(crate::mount_photos::PhotosStore(app.clone())),
                 rt,
-                crate::state_dir(app).join("photos-sending"),
+                crate::state::state_dir(app).join("photos-sending"),
             )
             .add_only(),
             "iCloud Photos",
         ),
     };
+    if quince_vfs::cloud::left_over(at) {
+        set_aside(at)?;
+    }
     let folder = quince_vfs::cloud::start(
         at,
         &quince_vfs::cloud::Shown {
@@ -774,11 +944,41 @@ fn start(app: &AppHandle, which: Which, at: &std::path::Path) -> Result<(), Stri
             }
         }
     }
+    if which == Which::Drive {
+        let kept = app
+            .state::<Data>()
+            .0
+            .blocking_read(|l| l.state(KEEP_ALL_KEY));
+        folder.keep_all(matches!(kept, Ok(Some(v)) if v == "1"));
+    }
     CLOUD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push((which, at.to_path_buf(), folder));
     Ok(())
+}
+
+/// What an earlier account, or the folder before it was turned off, left at `at` moved beside it
+/// under a name of its own ("iCloud Drive (before 2026-12-28)"): nothing of it is sent, and
+/// nothing of it is lost.
+#[cfg(windows)]
+fn set_aside(at: &std::path::Path) -> Result<(), String> {
+    let name = at.file_name().map(|n| n.to_string_lossy().into_owned());
+    let name = name.unwrap_or_else(|| "iCloud".into());
+    let today = jiff::Zoned::now().date();
+    let free = (1..100)
+        .map(|n| match n {
+            1 => at.with_file_name(format!("{name} (before {today})")),
+            n => at.with_file_name(format!("{name} (before {today}) {n}")),
+        })
+        .find(|p| !p.exists());
+    free.and_then(|to| std::fs::rename(at, to).ok())
+        .ok_or_else(|| {
+            format!(
+                "{} already has files in it. Choose an empty folder.",
+                at.display()
+            )
+        })
 }
 
 /// Disconnected (quit, a library handed over): Explorer keeps the folder, and its files.
@@ -850,29 +1050,46 @@ fn forget_folder(_app: &AppHandle, which: Which) {
 /// A folder whose contents are as Explorer last drew them costs one comparison.
 pub fn drive_stored(folders: Vec<String>) {
     #[cfg(windows)]
-    tauri::async_runtime::spawn_blocking(move || drive_changed(&folders));
+    tauri::async_runtime::spawn_blocking(move || {
+        update_explorer(&folders);
+    });
     #[cfg(not(windows))]
     let _ = folders;
 }
 
-/// Drive folders Apple changed (the change feed's): brought up to date in File Explorer. On
-/// Linux the mount reads the library afresh by itself.
+/// Drive folders Apple changed (the change feed's): brought up to date in File Explorer, and
+/// what is kept on this computer looked over again. On Linux the mount reads the library afresh
+/// by itself.
 pub fn drive_changed(folders: &[String]) {
     #[cfg(windows)]
-    {
-        let cloud = CLOUD
+    update_explorer(folders);
+    #[cfg(target_os = "linux")]
+    if !folders.is_empty() {
+        let keeper = KEEPER
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (which, _, folder) in cloud.iter() {
-            if *which == Which::Drive {
-                for id in folders {
-                    folder.refresh(id);
-                }
-            }
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(keeper) = keeper {
+            keeper.settle();
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = folders;
+}
+
+#[cfg(windows)]
+fn update_explorer(folders: &[String]) {
+    let cloud = CLOUD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (which, _, folder) in cloud.iter() {
+        if *which == Which::Drive {
+            for id in folders {
+                folder.refresh(id);
+            }
+            folder.settle();
+        }
+    }
 }
 
 /// Photos changed at Apple: every Photos folder File Explorer has listed brought up to date
@@ -950,6 +1167,7 @@ fn status(app: &AppHandle, which: Which, problem: Option<String>) -> FolderStatu
             .unwrap_or_else(std::sync::PoisonError::into_inner)[slot(which)]
         .as_ref()
         .map(|p| p.to_string_lossy().into_owned()),
+        keep_all: (which == Which::Drive).then(keeps_all).flatten(),
     }
 }
 
@@ -1097,8 +1315,16 @@ fn try_up(app: &AppHandle, which: Which) -> bool {
 }
 
 /// Files written in the iCloud Drive folder and not yet sent: from the folder while it is up,
-/// from what it wrote down when it went away while it is not.
-pub fn unsent_files(data_dir: &std::path::Path) -> usize {
+/// from what it wrote down when it went away while it is not. With them, the deletes and renames
+/// made in the folders and not yet at Apple (quince_vfs::ops), read from what they wrote down,
+/// which is current whether or not a folder is up: Linux keeps them beside the files written,
+/// Windows in the folder's sending place.
+///
+/// `on_the_way`: only those that will go, what an update waits for. On Windows a file that never
+/// will (put in a Photos view, refused for good) is counted only for leaving the account.
+pub fn unsent_files(data_dir: &std::path::Path, on_the_way: bool) -> usize {
+    #[cfg(not(windows))]
+    let _ = on_the_way;
     let journal = |name: &str| {
         let dir = data_dir.join(name);
         if !dir.exists() {
@@ -1120,7 +1346,52 @@ pub fn unsent_files(data_dir: &std::path::Path) -> usize {
         .map(|w| w.waiting().files as usize);
     // The Photos folder's are counted from what it wrote down; once sending, they are in
     // Photos' upload queue as well, and counted there.
-    drive.unwrap_or_else(|| journal("drive-writes")) + journal("photos-folder-writes")
+    let changes: usize = [
+        "drive-writes",
+        "photos-folder-writes",
+        "drive-sending",
+        "photos-sending",
+    ]
+    .iter()
+    .map(|dir| quince_vfs::ops::Ops::count_in(&data_dir.join(dir)))
+    .sum();
+    // Windows keeps a file not yet sent in the folder itself, marked so.
+    #[cfg(windows)]
+    let changes = changes
+        + CLOUD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .map(|(_, at, _)| quince_vfs::unsent(at, on_the_way))
+            .sum::<usize>();
+    drive.unwrap_or_else(|| journal("drive-writes")) + journal("photos-folder-writes") + changes
+}
+
+/// Files made in the iCloud Drive folder under a scratch-like name ("clip.part", "notes~"),
+/// which never go to Apple and are kept on this computer only: lost if the account's copy here
+/// is removed, so a sign-out says so.
+pub fn local_only_files(data_dir: &std::path::Path) -> usize {
+    let live = WRITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .map(|w| w.local_only());
+    live.unwrap_or_else(|| {
+        let dir = data_dir.join("drive-writes");
+        if !dir.exists() {
+            return 0;
+        }
+        quince_vfs::writes::Writes::new(&dir)
+            .map(|w| {
+                w.load()
+                    .iter()
+                    .filter(|(_, p)| {
+                        quince_vfs::writes::stays_local(&p.name) && p.replaces.is_none()
+                    })
+                    .count()
+            })
+            .unwrap_or(0)
+    })
 }
 
 /// Every thumbnail the folders left where file managers look for them, removed — with the
@@ -1235,7 +1506,7 @@ fn relocate(
         &current,
         (&other, other_name),
         backup.as_deref(),
-        &crate::state_dir(app),
+        &crate::state::state_dir(app),
     ) {
         return Err(why);
     }
@@ -1253,7 +1524,7 @@ fn relocate(
     // Somewhere Skykeep can make the folder: asked now, not at the next start.
     let made = !at.exists();
     std::fs::create_dir_all(&at)
-        .map_err(|e| format!("Skykeep can’t make a folder in {}: {e}", chosen.display()))?;
+        .map_err(|e| format!("iCloud Sync can’t make a folder in {}: {e}", chosen.display()))?;
     if !on {
         if made {
             let _ = std::fs::remove_dir(&at);

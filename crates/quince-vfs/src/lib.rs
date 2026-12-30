@@ -9,9 +9,11 @@
 #[cfg(windows)]
 pub mod cloud;
 #[cfg(windows)]
+mod cloud_keep;
+#[cfg(windows)]
 mod cloud_local;
 #[cfg(windows)]
-pub use cloud_local::held_by_programs;
+pub use cloud_local::{held_by_programs, unsent};
 #[cfg(windows)]
 pub mod room;
 // Used by the Windows folder; tested everywhere.
@@ -22,6 +24,9 @@ mod downloads;
 mod failing;
 #[cfg(target_os = "linux")]
 pub mod fuse;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod keeping;
+pub mod ops;
 pub mod transfer;
 // Used by the Windows folder; tested everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -29,6 +34,7 @@ mod vacated;
 pub mod writes;
 
 use quince_core::drive::DriveItem;
+use quince_core::problem::Kind;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -83,6 +89,23 @@ pub(crate) fn note(public: &str) {
     note_about(public, "");
 }
 
+/// Tries again now: rouses every save, delete and rename waiting out its back-off (up to
+/// five minutes) to try at once. The app calls it when what held them is gone, as iCloud Drive
+/// turned back on in Settings.
+pub fn retry_now() {
+    RETRY_NOW.notify_waiters();
+}
+
+static RETRY_NOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// A back-off's wait, cut short by [`retry_now`].
+pub(crate) async fn back_off(wait: std::time::Duration) {
+    tokio::select! {
+        () = tokio::time::sleep(wait) => {}
+        () = RETRY_NOW.notified() => {}
+    }
+}
+
 /// A note with what it was about (a file's name, its path, Apple's id for it): that part is
 /// printed for whoever runs Skykeep from a terminal, and left out of the diagnostics log.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -107,16 +130,41 @@ pub type Fut<T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send>>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failed {
     pub reason: String,
+    /// What kind of trouble it was, for the window to say `reason` in the reader's language.
+    pub kind: Kind,
     pub settled: bool,
+    /// Apple answered that the file is not there (deleted on another device): its own answer,
+    /// never a guess from a request that failed on the way.
+    pub gone: bool,
 }
 
 impl Failed {
+    /// The same failure, said as the kind it is.
+    #[must_use]
+    pub fn of_kind(mut self, kind: Kind) -> Failed {
+        self.kind = kind;
+        self
+    }
+
     /// Apple's last word on these bytes.
     #[must_use]
     pub fn settled(reason: impl Into<String>) -> Failed {
         Failed {
             reason: reason.into(),
+            kind: Kind::Unknown,
             settled: true,
+            gone: false,
+        }
+    }
+
+    /// Apple has no such file: it was deleted elsewhere.
+    #[must_use]
+    pub fn gone(reason: impl Into<String>) -> Failed {
+        Failed {
+            reason: reason.into(),
+            kind: Kind::NotFound,
+            settled: false,
+            gone: true,
         }
     }
 }
@@ -126,7 +174,9 @@ impl From<String> for Failed {
     fn from(reason: String) -> Failed {
         Failed {
             reason,
+            kind: Kind::Unknown,
             settled: false,
+            gone: false,
         }
     }
 }
@@ -277,6 +327,17 @@ pub trait Remote: Send + Sync + 'static {
     /// An item deleted — into Apple's Recently Deleted, where it can be put back for 30 days.
     fn delete(&self, _item: &DriveItem) -> Fut<()> {
         Box::pin(async { Err("read-only".to_string()) })
+    }
+    /// Whether Apple says `item` is no longer where it was: not in its folder's listing. Asked
+    /// after a delete or rename failed, so one of an item deleted on another device, or with its
+    /// folder, ends rather than waiting for good (`ops`). Only Apple's own answer counts: a
+    /// listing that fails on the way says nothing (`Err`), and the change is tried again.
+    fn absent(&self, item: &DriveItem) -> Fut<bool> {
+        let id = item.drivewsid.clone();
+        let Some(listed) = item.parent_id.as_deref().map(|f| self.list(f)) else {
+            return Box::pin(async { Err("no folder".to_string()) });
+        };
+        Box::pin(async move { Ok(!listed.await?.iter().any(|i| i.drivewsid == id)) })
     }
     /// Where a file's whole bytes are kept on this computer by the app, read from there, not
     /// copied into the folder's own cache: here already, or landing as its download goes (see
@@ -752,7 +813,43 @@ impl Cache {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         change(&mut k);
-        if let Ok(json) = serde_json::to_vec(&*k) {
+        self.write_kept(&k);
+    }
+
+    /// The files a walk found inside what is chosen: in place of those noted before, or, when
+    /// not every folder could be listed, added to them. Written only when that changes any (a
+    /// large Drive's ids are megabytes), and not at all once `still` says the walk is out of date.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn note_within(
+        &self,
+        found: std::collections::BTreeSet<String>,
+        all: bool,
+        still: impl FnOnce() -> bool,
+    ) {
+        let mut k = self
+            .kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !still() || k.chosen.is_empty() {
+            return;
+        }
+        if all {
+            if k.within == found {
+                return;
+            }
+            k.within = found;
+        } else {
+            let before = k.within.len();
+            k.within.extend(found);
+            if k.within.len() == before {
+                return;
+            }
+        }
+        self.write_kept(&k);
+    }
+
+    fn write_kept(&self, k: &Kept) {
+        if let Ok(json) = serde_json::to_vec(k) {
             let part = self.dir.join(".kept.json.part");
             // Flushed, then put in place durably: "Always keep on this device" is the person's
             // choice, never quietly back to what it was after a power cut.
@@ -769,6 +866,26 @@ impl Cache {
         }
     }
 
+    /// The files and folders chosen, without the files inside them.
+    #[must_use]
+    pub fn chosen(&self) -> std::collections::BTreeSet<String> {
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .chosen
+            .clone()
+    }
+
+    /// Whether a file or folder is one of those chosen.
+    #[must_use]
+    pub fn is_chosen(&self, id: &str) -> bool {
+        self.kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .chosen
+            .contains(id)
+    }
+
     /// Whether a file's bytes are kept: chosen, or inside a chosen folder.
     #[must_use]
     pub fn is_kept(&self, id: &str) -> bool {
@@ -780,14 +897,22 @@ impl Cache {
     }
 
     /// Every byte of a file fetched now, a chunk at a time, what is there already skipped:
-    /// for a file kept on this computer.
+    /// for a file kept on this computer. Left where it is as soon as `wanted` says no.
     ///
     /// # Errors
-    /// When Apple cannot be reached, or the disk refuses.
-    pub async fn fetch_whole(&self, remote: &dyn Remote, item: &DriveItem) -> Result<(), String> {
+    /// When Apple cannot be reached, the disk refuses, or it is no longer wanted.
+    pub async fn fetch_whole(
+        &self,
+        remote: &dyn Remote,
+        item: &DriveItem,
+        wanted: impl Fn() -> bool,
+    ) -> Result<(), String> {
         let mut at = 0;
         // Its length as served, which a read may still learn: asked each time round.
         while at < self.sized(remote, item).await? {
+            if !wanted() {
+                return Err("no longer kept".into());
+            }
             let len = CHUNK.min(self.size(item) - at);
             self.read(remote, item, at, len).await?;
             at += len;
@@ -820,9 +945,12 @@ impl Cache {
 
     /// Down to four fifths of the budget, the files read longest ago first; never one read in
     /// the last few minutes. Answers how many bytes were let go of.
+    ///
+    /// The budget is for what is not kept by choice: counted in it, a folder kept larger than
+    /// the budget had every other file let go of the moment it was read.
     pub fn evict(&self) -> u64 {
-        let mut used = self.used();
-        if used <= self.budget {
+        // No more than everything: what is kept need not be told apart.
+        if self.used() <= self.budget {
             return 0;
         }
         let target = self.budget / 5 * 4;
@@ -860,6 +988,10 @@ impl Cache {
                     .collect()
             })
             .unwrap_or_default();
+        let mut used: u64 = files.iter().map(|(_, _, bytes)| bytes).sum();
+        if used <= self.budget {
+            return 0;
+        }
         files.sort_by_key(|(t, ..)| *t);
         let mut freed = 0;
         for (when, path, bytes) in files {
@@ -879,6 +1011,50 @@ impl Cache {
             freed += bytes;
         }
         freed
+    }
+
+    /// The versions before these files' own let go of: a kept file changed at Apple is fetched
+    /// again beside the bytes it had, and a trim, which spares what is kept, spared those too.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn let_go_of_older<'a>(&self, files: impl Iterator<Item = &'a DriveItem>) {
+        let now: HashMap<String, String> = files
+            .filter_map(|f| {
+                let name = self.path(f).file_name()?.to_string_lossy().into_owned();
+                Some((name.split('~').next()?.to_string(), name))
+            })
+            .collect();
+        for entry in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let version = name.split('.').next().unwrap_or_default();
+            let Some(current) = name.split('~').next().and_then(|id| now.get(id)) else {
+                continue;
+            };
+            // Read a moment ago: a program may have it open yet.
+            let lately = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().map_or(true, |e| e < IN_USE));
+            if version != current && !lately {
+                let _ = std::fs::remove_file(entry.path());
+                self.have
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&self.dir.join(version));
+            }
+        }
+    }
+
+    /// The free and total bytes of the disk the cache is on.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn space(&self) -> Option<(u64, u64)> {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(self.dir.as_os_str().as_bytes()).ok()?;
+        // SAFETY: statvfs fills the struct it is given and reads only the path.
+        let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(path.as_ptr(), &mut s) } != 0 {
+            return None;
+        }
+        Some((s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize))
     }
 
     fn path(&self, item: &DriveItem) -> PathBuf {

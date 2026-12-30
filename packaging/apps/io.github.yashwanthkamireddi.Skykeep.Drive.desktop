@@ -11,6 +11,6 @@ Exec=skykeep --app drive
 Icon=io.github.yashwanthkamireddi.Skykeep.Drive
 Terminal=false
 Categories=Office;
-Keywords=Skykeep;iCloud;files;folders;documents;
+Keywords=iCloud Sync;iCloud;files;folders;documents;
 StartupNotify=true
 StartupWMClass=io.github.yashwanthkamireddi.Skykeep.Drive

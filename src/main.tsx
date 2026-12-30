@@ -12,8 +12,6 @@ import { applyTheme, dressWindows, followContrast, followTheme, storedTheme } fr
 import { applyLook, followLook } from "./lib/look";
 import { applyClicks, followClicks } from "./lib/clicks";
 import { followHourCycle } from "./lib/hourCycle";
-import { applyThemeFile, followThemeFiles } from "./lib/themes";
-import { followFrost } from "./lib/frost";
 import { activeLanguage, applyLanguage, followLanguage, loadLanguage, onLanguage } from "./lib/i18n";
 import { api } from "./lib/ipc";
 import { applyZoom, followZoom, storedZoom } from "./lib/zoom";
@@ -31,14 +29,11 @@ markEngine();
 applyTheme(storedTheme());
 applyLook();
 applyClicks();
-applyThemeFile();
 dressWindows();
 followTheme();
 followLook();
 followClicks();
 followHourCycle();
-followThemeFiles();
-followFrost();
 applyLanguage(activeLanguage());
 followLanguage();
 // The alerts and the tray menu are the backend's to show (crates/quince-desktop/src/words.rs): it is told
@@ -104,17 +99,9 @@ const capture = new URLSearchParams(window.location.search).get("capture");
 // whole, not under Suspense: a fallback shown at the root held the window's first screen back
 // 300 ms (lib/later.tsx).
 const quick = capture === "reminder" || capture === "note";
-// The Reply window (phone_reply.rs): one message from the iPhone, answered.
-const replying = new URLSearchParams(window.location.search).get("reply");
 const root = () => ReactDOM.createRoot(document.getElementById("root")!);
 const language = loadLanguage(activeLanguage());
-if (replying) {
-  void Promise.all([import("./components/QuickReply"), language]).then(([{ QuickReply }]) => root().render(
-    <React.StrictMode>
-      <QuickReply initial={replying} />
-    </React.StrictMode>
-  ));
-} else if (quick) {
+if (quick) {
   void Promise.all([import("./components/QuickCapture"), language]).then(([{ QuickCapture }]) => root().render(
     <React.StrictMode>
       <QuickCapture initial={capture} />

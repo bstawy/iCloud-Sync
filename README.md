@@ -6,6 +6,8 @@
 
 <p align="center"><strong>Your iPhone's iCloud, on Windows, Linux and Android.</strong><br>Apple Notes, Reminders, Calendar, Contacts, iCloud Drive and iCloud Photos as native apps, kept on your device and synced both ways with your iPhone, iPad and Mac.</p>
 
+<p align="center"><strong>English</strong> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a></p>
+
 <p align="center">
   <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/built_with-Rust-2f9bff?style=flat-square&labelColor=1c1c1e&color=2f9bff&logo=rust&logoColor=white" alt="Built with Rust"></a>
   <a href="https://github.com/YashwanthKamireddi/Skykeep/releases/latest"><img src="https://img.shields.io/github/v/release/YashwanthKamireddi/Skykeep?style=flat-square&labelColor=1c1c1e&color=2f9bff&label=release" alt="Latest release"></a>
@@ -26,30 +28,91 @@
   </picture>
 </p>
 
-## Features
+## Six apps, one library
 
-- **Six apps, one library.** Notes, Reminders, Calendar, Contacts, Drive and Photos, each with its own window and launcher icon, reading a local library so they open instantly and work offline.
-- **Real folders.** iCloud Drive and Photos appear in File Explorer and Linux file managers, and saves from Word, Excel, Obsidian or KeePass go into the same iCloud file.
+Each app has its own window and launcher icon and reads a library on your computer, so it opens instantly and works offline.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<h3><img src="docs/media/icons/notes.png" width="24" height="24" alt="">&nbsp;Notes</h3>
+Folders, tags, checklists, tables, pictures and locked notes.
+
+<a href="docs/media/notes-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/notes-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/notes-light.webp"><img src="docs/media/notes-light.webp" width="410" alt="Notes: folders, pinned notes, and a note with a tag, a link, a picture, a checklist and a table"></picture></a>
+</td>
+<td width="50%" valign="top">
+<h3><img src="docs/media/icons/reminders.png" width="24" height="24" alt="">&nbsp;Reminders</h3>
+Lists, sections, subtasks, flags, tags and smart lists.
+
+<a href="docs/media/reminders-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/reminders-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/reminders-light.webp"><img src="docs/media/reminders-light.webp" width="410" alt="Reminders: a list with sections, subtasks, flags and tags, with smart lists beside it"></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h3><img src="docs/media/icons/calendar.png" width="24" height="24" alt="">&nbsp;Calendar</h3>
+Day to year, with reminders and CalDAV accounts.
+
+<a href="docs/media/calendar-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/calendar-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/calendar-light.webp"><img src="docs/media/calendar-light.webp" width="410" alt="Calendar: a week with four calendars, an all-day trip, a birthday and reminders"></picture></a>
+</td>
+<td width="50%" valign="top">
+<h3><img src="docs/media/icons/contacts.png" width="24" height="24" alt="">&nbsp;Contacts</h3>
+Every field, lists, photos and related names.
+
+<a href="docs/media/contacts-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/contacts-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/contacts-light.webp"><img src="docs/media/contacts-light.webp" width="410" alt="Contacts: a full card with photos, lists and related names"></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h3><img src="docs/media/icons/drive.png" width="24" height="24" alt="">&nbsp;iCloud Drive</h3>
+Thumbnails, and a real folder on your computer.
+
+<a href="docs/media/drive-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/drive-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/drive-light.webp"><img src="docs/media/drive-light.webp" width="410" alt="iCloud Drive: a folder in grid view with picture and document thumbnails"></picture></a>
+</td>
+<td width="50%" valign="top">
+<h3><img src="docs/media/icons/photos.png" width="24" height="24" alt="">&nbsp;Photos</h3>
+The whole library, every photo at full size.
+
+<a href="docs/media/photos-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/photos-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/photos-light.webp"><img src="docs/media/photos-light.webp" width="410" alt="Photos: the library by month, with videos, favourites and albums"></picture></a>
+</td>
+</tr>
+</table>
+
+## Around them
+
+- **Real folders.** iCloud Drive and Photos appear in File Explorer and Linux file managers, and saves from Word, Excel, Obsidian or KeePass go into the same iCloud file. Files come down as you open them, or keep all of Drive on your computer with one switch.
 - **Always in sync.** Changes arrive over Apple's own push channel, your edits show at once, and they're sent in order when you're back online.
-- **Alerts without a window open.** Reminder and event alerts ring from the tray, as your phone's would.
-- **Back up iCloud.** Every original photo and video, and all of iCloud Drive, copied to a folder or drive you choose and kept current.
-- **Send to iPhone.** Right-click any file and send it to your phone.
-- **Connections.** AI apps that speak MCP, such as Claude, can read and change your Notes, Reminders and Calendar, with your approval for anything shared.
-- **Scriptable.** A [`skykeep` command](docs/cli.md) and, on Linux, [D-Bus](docs/dbus.md) for launchers, status bars and scripts.
+- **Your iCloud, backed up.** Every original photo and video, and all of iCloud Drive, copied to a folder or drive you choose and kept current. Then free up iCloud space: only what is safely in the backup goes.
+- **One search.** Find anything across every app at once.
+- **Alerts without a window open.** Reminder and event alerts ring from the tray, as your phone's would (on GNOME, with a tray extension).
+- **Send to iPhone.** Right-click a file: a photo lands in Photos on your phone, anything else in Files.
+- **Scriptable.** A [`skykeep` command](docs/cli.md) for launchers, status bars and scripts, and your iCloud Reminders in Thunderbird and other CalDAV apps on the same computer.
+
+## Works with your AI app, if you want it to
+
+Ask Claude, Codex, Cursor, Gemini CLI, VS Code or LM Studio "what's on this week?", "add firewood to Cabin Weekend", "move the dentist to Friday" or "find my note about the lake", and it works with your own Notes, Reminders, Calendar and Contacts. It can also find files in your Drive, read the text ones, and find photos by date, name or album. There it only looks: it changes nothing, and never sees the pictures.
+
+<p align="center"><a href="docs/media/connections-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/connections-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/connections-light.webp"><img src="docs/media/connections-light.webp" width="640" alt="Skykeep asking before a change: Claude wants to add 3 reminders to Cabin Weekend, with Deny and Allow"></picture></a></p>
+
+- **Off until you add an app.** Skykeep has no AI of its own.
+- **You decide.** Choose what each app can see, and Skykeep asks you before each change unless you tell it not to.
+- **Nothing hidden.** Activity lists what each app read and changed, with Undo for nearly every change.
+- **Private if you like.** With LM Studio the model can run on your own computer. Any other app may send what it reads to the company behind it, and locked notes and hidden photos are never shared.
+
+Set it up in Settings › Connections, on Windows and Linux. It speaks MCP, so other apps that do can connect too.
 
 ## On Android
 
-Notes, Reminders, Photos and iCloud Drive as apps, with your iCloud contacts and calendars inside Android's own Contacts and Calendar.
+All six in one app, with search across everything, home screen widgets, and alerts that ring on your phone. Your contacts and calendars are in Android's own apps too.
 
 <p align="center">
-  <a href="docs/media/android/home-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/android/home-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/android/home-light.webp"><img src="docs/media/android/home-light.webp" width="260" alt="Home: the account and each service syncing"></picture></a>
   <a href="docs/media/android/notes-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/android/notes-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/android/notes-light.webp"><img src="docs/media/android/notes-light.webp" width="260" alt="Notes, pinned first"></picture></a>
+  <a href="docs/media/android/calendar-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/android/calendar-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/android/calendar-light.webp"><img src="docs/media/android/calendar-light.webp" width="260" alt="Calendar: the month, with the day's events under it"></picture></a>
   <a href="docs/media/android/photos-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/android/photos-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/media/android/photos-light.webp"><img src="docs/media/android/photos-light.webp" width="260" alt="The photo library by month"></picture></a>
 </p>
 
 ## Privacy and security
 
-Skykeep runs only on your devices and talks only to Apple, plus any calendar or contact servers you add and GitHub for its own updates. There are no Skykeep servers, accounts or analytics. You sign in exactly as on icloud.com, your session stays in your system keyring, and every release is built in the open by GitHub Actions. More in the [FAQ](docs/faq.md#is-skykeep-safe-to-use-with-my-apple-account), [PRIVACY.md](PRIVACY.md) and [SECURITY.md](.github/SECURITY.md).
+Skykeep runs only on your devices and talks only to Apple, plus any calendar or contact servers you add and GitHub for its own updates. There are no Skykeep servers, accounts or analytics. You sign in exactly as on icloud.com, your password is never sent, not even to Apple, and stays with your session in your system keyring, or isn't kept at all if you prefer. Every release is built in the open by GitHub Actions. More in the [FAQ](docs/faq.md#is-skykeep-safe-to-use-with-my-apple-account), [PRIVACY.md](PRIVACY.md) and [SECURITY.md](.github/SECURITY.md).
 
 ## How it's built
 
@@ -59,7 +122,7 @@ A Rust engine with a light [Tauri](https://tauri.app) window on top. One codebas
 - Changes from your iPhone arrive over Apple's own push channel. Nothing polls, and the engine idles under 0.1% of one CPU core.
 - Your edits show at once and go out through an outbox: in order, held while offline, safe to send twice.
 - Notes merge with Apple's own CRDT, so typing on two devices at once keeps both edits.
-- Each release runs 1,700+ Rust tests and is installed and launched on Ubuntu, Debian, Mint, Fedora, openSUSE, Arch and Windows before it ships.
+- Each release runs 2,000+ Rust tests and is installed and launched on Ubuntu, Debian, Mint, Fedora, openSUSE, Arch and Windows before it ships.
 
 | Crate | What it does |
 |---|---|
@@ -81,7 +144,7 @@ A Rust engine with a light [Tauri](https://tauri.app) window on top. One codebas
 Windows 10 (version 2004 or later) and Windows 11, on x64 and ARM.
 
 - **[Microsoft Store](https://apps.microsoft.com/detail/9P6B042JNK54)** (recommended): signed by Microsoft and updated by the Store.
-- **Installer:** [x64](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-windows-x64-setup.exe) · [ARM64](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-windows-arm64-setup.exe) · [MSI](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-windows-x64.msi) for managed installs. The installer keeps Skykeep up to date.
+- **Installer:** [x64](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-windows-x64-setup.exe) · [ARM64](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-windows-arm64-setup.exe) · [MSI](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-windows-x64.msi) for managed installs. The installer keeps Skykeep up to date. It isn't signed yet, so Windows warns first: choose **More info**, then **Run anyway**. The Store version has no warning.
 
 ### Linux
 
@@ -97,11 +160,11 @@ Or a package file from the [latest release](https://github.com/YashwanthKamiredd
 
 | Format | x86_64 | ARM64 | Install |
 |---|---|---|---|
-| `.deb` (Ubuntu, Debian, Mint) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-amd64.deb) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-arm64.deb) | `sudo apt install ./Skykeep-linux-amd64.deb` |
+| `.deb` (Ubuntu 24.04, Debian 13, Mint 22 or newer) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-amd64.deb) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-arm64.deb) | `sudo apt install ./Skykeep-linux-amd64.deb` |
 | `.rpm` (Fedora, openSUSE) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-x86_64.rpm) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-aarch64.rpm) | `sudo dnf install ./Skykeep-linux-x86_64.rpm` |
-| AppImage (any distribution) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-x86_64.AppImage) | | `chmod +x Skykeep-linux-x86_64.AppImage && ./Skykeep-linux-x86_64.AppImage` |
+| AppImage (anything else, Ubuntu 22.04 or newer) | [download](https://github.com/YashwanthKamireddi/Skykeep/releases/latest/download/Skykeep-linux-x86_64.AppImage) | | `chmod +x Skykeep-linux-x86_64.AppImage && ./Skykeep-linux-x86_64.AppImage` |
 
-The AppImage updates itself; for a `.deb` or `.rpm`, install the new one over the old.
+The AppImage updates itself. A `.deb` or `.rpm` tells you when a new version is out; install the new one over the old.
 
 <details>
 <summary>Notes for Ubuntu, Fedora, openSUSE and Arch</summary>

@@ -118,6 +118,64 @@ fn apple_label(raw: &str) -> String {
         .map_or_else(|| t.to_string(), |inner| inner.to_ascii_uppercase())
 }
 
+/// The labels a card's groups carry in `X-ABLabel` lines, as (group, raw label).
+fn group_labels(lines: &[Line]) -> Vec<(String, String)> {
+    lines
+        .iter()
+        .filter(|l| l.name == "X-ABLABEL")
+        .filter_map(|l| Some((l.group.clone()?, unescape(&l.value))))
+        .collect()
+}
+
+/// A line's label: its group's own, else the one its types make.
+fn label_for(l: &Line, kind: &str, labels: &[(String, String)]) -> Option<String> {
+    l.group
+        .as_ref()
+        .and_then(|g| labels.iter().find(|(x, _)| x.eq_ignore_ascii_case(g)))
+        .map(|(_, label)| apple_label(label))
+        .or_else(|| label_of(kind, &l.types()))
+}
+
+/// A number, email or link as a card shows it.
+fn method_value(l: &Line) -> String {
+    unescape(&l.value)
+        .trim()
+        .trim_start_matches("tel:")
+        .trim_start_matches("mailto:")
+        .to_string()
+}
+
+fn address_of(l: &Line, label: Option<String>) -> PostalAddress {
+    let p = parts(&l.value);
+    let at = |i: usize| p.get(i).and_then(|s| some(s));
+    // P.O. box and extended address go before the street, on lines of their own.
+    let street: Vec<String> = [at(0), at(1), at(2)].into_iter().flatten().collect();
+    PostalAddress {
+        label,
+        street: (!street.is_empty()).then(|| street.join("\n")),
+        sub_locality: None,
+        city: at(3),
+        sub_administrative_area: None,
+        state: at(4),
+        postal_code: at(5),
+        country: at(6),
+        country_code: None,
+    }
+}
+
+/// An address as an `ADR` value.
+fn address_value(a: &PostalAddress) -> String {
+    let p = |v: &Option<String>| v.as_deref().map(escape).unwrap_or_default();
+    format!(
+        ";;{};{};{};{};{}",
+        p(&a.street),
+        p(&a.city),
+        p(&a.state),
+        p(&a.postal_code),
+        p(&a.country)
+    )
+}
+
 /// The label a line's types make, as Contacts names labels (`MOBILE`, `HOME FAX`, …).
 fn label_of(kind: &str, types: &[String]) -> Option<String> {
     let has = |t: &str| types.iter().any(|x| x == t);
@@ -185,18 +243,7 @@ fn birthday_of(line: &Line) -> Option<String> {
 #[must_use]
 pub fn read(text: &str) -> Option<Read> {
     let lines = card_lines(text)?;
-    let labels: Vec<(String, String)> = lines
-        .iter()
-        .filter(|l| l.name == "X-ABLABEL")
-        .filter_map(|l| Some((l.group.clone()?, apple_label(&unescape(&l.value)))))
-        .collect();
-    let label_for = |l: &Line, kind: &str| {
-        l.group
-            .as_ref()
-            .and_then(|g| labels.iter().find(|(x, _)| x.eq_ignore_ascii_case(g)))
-            .map(|(_, label)| label.clone())
-            .or_else(|| label_of(kind, &l.types()))
-    };
+    let labels = group_labels(&lines);
     let get = |name: &str| lines.iter().find(|l| l.name == name);
     let text_of = |name: &str| get(name).and_then(|l| some(&unescape(&l.value)));
     let mut contact = Contact {
@@ -247,38 +294,20 @@ pub fn read(text: &str) -> Option<Read> {
     details.phonetic_company = text_of("X-PHONETIC-ORG");
     for (kind, name) in KINDS {
         for l in lines.iter().filter(|l| l.name == name) {
-            let value = unescape(&l.value);
-            let value = value
-                .trim()
-                .trim_start_matches("tel:")
-                .trim_start_matches("mailto:");
+            let value = method_value(l);
             if value.is_empty() {
                 continue;
             }
             contact.methods.push(ContactMethod {
                 kind: kind.to_string(),
-                label: label_for(l, kind),
-                value: value.to_string(),
+                label: label_for(l, kind, &labels),
+                value,
             });
         }
     }
     let mut addresses = Vec::new();
     for l in lines.iter().filter(|l| l.name == "ADR") {
-        let p = parts(&l.value);
-        let at = |i: usize| p.get(i).and_then(|s| some(s));
-        // P.O. box and extended address go before the street, on lines of their own.
-        let street: Vec<String> = [at(0), at(1), at(2)].into_iter().flatten().collect();
-        let a = PostalAddress {
-            label: label_for(l, "address"),
-            street: (!street.is_empty()).then(|| street.join("\n")),
-            sub_locality: None,
-            city: at(3),
-            sub_administrative_area: None,
-            state: at(4),
-            postal_code: at(5),
-            country: at(6),
-            country_code: None,
-        };
+        let a = address_of(l, label_for(l, "address", &labels));
         if !a.is_empty() {
             addresses.push(a);
         }
@@ -372,8 +401,9 @@ impl Doc {
         }
     }
 
-    /// Every line of `name` out, with the label lines of the groups they were in.
-    fn take_out(&mut self, name: &str) -> usize {
+    /// Every line of `name` out, with the label lines of the groups they were in. Answers where
+    /// the first of them was, and the lines.
+    fn take_out(&mut self, name: &str) -> (usize, Vec<String>) {
         let groups: Vec<String> = self
             .lines
             .iter()
@@ -387,20 +417,25 @@ impl Doc {
             .iter()
             .position(|l| name_of(l).1 == name)
             .unwrap_or(self.lines.len());
-        self.lines.retain(|l| {
-            let (g, n) = name_of(l);
-            n != name
-                && !(n == "X-ABLABEL"
-                    && g.is_some_and(|g| groups.iter().any(|x| x.eq_ignore_ascii_case(&g))))
-        });
-        at.min(self.lines.len())
+        let (out, left): (Vec<String>, Vec<String>) =
+            std::mem::take(&mut self.lines).into_iter().partition(|l| {
+                let (g, n) = name_of(l);
+                n == name
+                    || n == "X-ABLABEL"
+                        && g.is_some_and(|g| groups.iter().any(|x| x.eq_ignore_ascii_case(&g)))
+            });
+        self.lines = left;
+        (at.min(self.lines.len()), out)
     }
 
-    /// A group name no line uses yet.
-    fn free_group(&self, from: &mut usize) -> String {
+    /// A group name no line uses yet, nor one of `taken`.
+    fn free_group(&self, from: &mut usize, taken: &[String]) -> String {
         loop {
             *from += 1;
             let g = format!("item{from}");
+            if taken.iter().any(|x| x.eq_ignore_ascii_case(&g)) {
+                continue;
+            }
             if !self
                 .lines
                 .iter()
@@ -411,19 +446,88 @@ impl Doc {
         }
     }
 
-    /// Every line of `name` replaced with these (label, value)s, where the first of them was.
+    /// The entries of `name` the card holds, as [`Doc::put_labelled`] takes them.
+    fn held(&self, kind: &str, name: &str) -> Vec<Entry> {
+        let lines: Vec<Line> = self.lines.iter().filter_map(|l| Line::read(l)).collect();
+        let labels = group_labels(&lines);
+        lines
+            .iter()
+            .filter(|l| l.name == name)
+            .map(|l| (label_for(l, kind, &labels), escape(&method_value(l))))
+            .collect()
+    }
+
+    /// Every line of `name` replaced with these (label, value)s, where the first of them was. An
+    /// entry the card already holds keeps its own line and label line as written: made again from
+    /// its label, it lost every `TYPE` Skykeep has no label for.
     fn put_labelled(&mut self, kind: &str, name: &str, entries: &[(Option<String>, String)]) {
-        let mut at = self.take_out(name);
+        let (mut at, out) = self.take_out(name);
+        let labels = group_labels(&out.iter().filter_map(|l| Line::read(l)).collect::<Vec<_>>());
+        let mut held = Vec::new();
+        let mut label_lines = Vec::new();
+        for raw in out {
+            match Line::read(&raw) {
+                Some(l) if l.name == name => {
+                    let label = label_for(&l, kind, &labels);
+                    let value = if kind == "address" {
+                        address_value(&address_of(&l, None))
+                    } else {
+                        escape(&method_value(&l))
+                    };
+                    held.push((label, value, l.group, raw));
+                }
+                l => label_lines.push((l.and_then(|l| l.group), raw)),
+            }
+        }
+        // Kept lines are found first, so a new entry never takes the group of one of them.
+        let kept: Vec<Option<Vec<String>>> = entries
+            .iter()
+            .map(|(label, value)| {
+                let label = label.as_deref().and_then(some);
+                let i = held
+                    .iter()
+                    .position(|(l, v, ..)| *l == label && v == value)?;
+                let (_, _, group, raw) = held.remove(i);
+                let mut lines = vec![raw];
+                label_lines.retain(|(g, l)| {
+                    let mine =
+                        matches!((g, &group), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
+                    if mine {
+                        lines.push(l.clone());
+                    }
+                    !mine
+                });
+                Some(lines)
+            })
+            .collect();
+        let taken: Vec<String> = kept
+            .iter()
+            .flatten()
+            .filter_map(|lines| name_of(&lines[0]).0)
+            .collect();
         let mut next = 0;
-        for (label, value) in entries {
+        for ((label, value), kept) in entries.iter().zip(kept) {
+            if let Some(lines) = kept {
+                for line in lines {
+                    self.lines.insert(at, line);
+                    at += 1;
+                }
+                continue;
+            }
             let new = match types_for(kind, label.as_deref()) {
                 Ok(types) if types.is_empty() => vec![format!("{name}:{value}")],
                 Ok(types) => vec![format!("{name};TYPE={}:{value}", types.join(","))],
                 Err(custom) => {
-                    let g = self.free_group(&mut next);
+                    let g = self.free_group(&mut next, &taken);
+                    // One of Apple's own labels is written back in Apple's form, or its devices
+                    // show the bare word.
+                    let written = labels
+                        .iter()
+                        .find(|(_, raw)| apple_label(raw) == custom)
+                        .map_or(custom.as_str(), |(_, raw)| raw);
                     vec![
                         format!("{g}.{name}:{value}"),
-                        format!("{g}.X-ABLabel:{}", escape(&custom)),
+                        format!("{g}.X-ABLabel:{}", escape(written)),
                     ]
                 }
             };
@@ -469,12 +573,53 @@ pub struct CardChange<'a> {
     pub base_details: Option<&'a ContactDetails>,
 }
 
+/// A number, email or link as a card holds it: its label, and its value escaped.
+type Entry = (Option<String>, String);
+
+fn entries_of(c: &Contact, kind: &str) -> Vec<Entry> {
+    methods_of(c, kind)
+        .into_iter()
+        .filter(|(_, v)| !v.trim().is_empty())
+        .map(|(l, v)| (l.as_deref().and_then(some), escape(v.trim())))
+        .collect()
+}
+
 fn methods_of<'a>(c: &'a Contact, kind: &str) -> Vec<(&'a Option<String>, &'a String)> {
     c.methods
         .iter()
         .filter(|m| m.kind == kind)
         .map(|m| (&m.label, &m.value))
         .collect()
+}
+
+/// The card's own entries of a kind with the form's change (`base` to `mine`) laid over them:
+/// what it took out goes, what it put in is added, an edited one in the old one's place, and
+/// one added on another device since the form was opened stays.
+fn laid_over(held: Vec<Entry>, base: &[Entry], mine: Vec<Entry>) -> Vec<Entry> {
+    let mut added = mine;
+    let mut removed: Vec<&Entry> = Vec::new();
+    for b in base {
+        match added.iter().position(|m| m == b) {
+            Some(i) => {
+                added.remove(i);
+            }
+            None => removed.push(b),
+        }
+    }
+    added.retain(|m| !held.contains(m));
+    let mut added = added.into_iter();
+    let mut out = Vec::new();
+    for h in held {
+        match removed.iter().position(|r| **r == h) {
+            Some(i) => {
+                removed.remove(i);
+                out.extend(added.next());
+            }
+            None => out.push(h),
+        }
+    }
+    out.extend(added);
+    out
 }
 
 fn birthday_line(birthday: &str, version: &str) -> Option<String> {
@@ -507,28 +652,42 @@ fn apply(doc: &mut Doc, c: &CardChange<'_>) {
         || differs(|x| &x.middle_name)
         || d_differs(|d| &d.prefix)
         || d_differs(|d| &d.suffix);
+    // What the card is shown as, with what another device changed in it.
+    let mut shown = me.clone();
     if name_moved {
-        // Prefix and suffix as the form left them, or as the card holds them where the form
-        // showed none.
+        // Each part the form changed, and the others as the card holds them now: another device
+        // may have changed one since the form was opened.
         let held = doc
             .lines
             .iter()
             .find_map(|l| Line::read(l).filter(|x| x.name == "N"))
             .map(|n| parts(&n.value))
             .unwrap_or_default();
-        let kept = |i: usize| held.get(i).map(|s| escape(s)).unwrap_or_default();
-        let (prefix, suffix) = if c.details.is_some() {
-            (text(&d_now.prefix), text(&d_now.suffix))
-        } else {
-            (kept(3), kept(4))
+        // A card with only its full name written: the form's names came from that.
+        let bare = [0, 1]
+            .iter()
+            .all(|&i| held.get(i).and_then(|h| some(h)).is_none());
+        let part = |i: usize, changed: bool, mine: &Option<String>| {
+            if changed || (bare && i < 3) {
+                mine.clone()
+            } else {
+                held.get(i).and_then(|h| some(h))
+            }
         };
+        shown.last_name = part(0, differs(|x| &x.last_name), &me.last_name);
+        shown.first_name = part(1, differs(|x| &x.first_name), &me.first_name);
+        shown.middle_name = part(2, differs(|x| &x.middle_name), &me.middle_name);
+        let prefix = part(3, d_differs(|d| &d.prefix), &d_now.prefix);
+        let suffix = part(4, d_differs(|d| &d.suffix), &d_now.suffix);
         doc.set(
             "N",
             Some(format!(
-                "N:{};{};{};{prefix};{suffix}",
-                text(&me.last_name),
-                text(&me.first_name),
-                text(&me.middle_name)
+                "N:{};{};{};{};{}",
+                text(&shown.last_name),
+                text(&shown.first_name),
+                text(&shown.middle_name),
+                text(&prefix),
+                text(&suffix)
             )),
         );
     }
@@ -555,7 +714,7 @@ fn apply(doc: &mut Doc, c: &CardChange<'_>) {
     }
     if name_moved || company_moved || was.is_none_or(|b| b.is_company != me.is_company) {
         // Every card has a formatted name (RFC 6350): what Contacts shows it as.
-        doc.set("FN", Some(format!("FN:{}", escape(&me.display_name()))));
+        doc.set("FN", Some(format!("FN:{}", escape(&shown.display_name()))));
     }
     if was.is_none_or(|b| b.is_company != me.is_company) {
         doc.set(
@@ -599,11 +758,8 @@ fn apply(doc: &mut Doc, c: &CardChange<'_>) {
         if was.is_some_and(|b| methods_of(b, kind) == mine) {
             continue;
         }
-        let entries: Vec<(Option<String>, String)> = mine
-            .into_iter()
-            .filter(|(_, v)| !v.trim().is_empty())
-            .map(|(l, v)| (l.clone(), escape(v.trim())))
-            .collect();
+        let base = was.map(|b| entries_of(b, kind)).unwrap_or_default();
+        let entries = laid_over(doc.held(kind, name), &base, entries_of(me, kind));
         doc.put_labelled(kind, name, &entries);
     }
 }
@@ -655,20 +811,7 @@ pub fn set_addresses(text: &str, addresses: &[PostalAddress], now: i64) -> Resul
     let mut doc = Doc::read(text)?;
     let entries: Vec<(Option<String>, String)> = addresses
         .iter()
-        .map(|a| {
-            let p = |v: &Option<String>| v.as_deref().map(escape).unwrap_or_default();
-            (
-                a.label.clone(),
-                format!(
-                    ";;{};{};{};{};{}",
-                    p(&a.street),
-                    p(&a.city),
-                    p(&a.state),
-                    p(&a.postal_code),
-                    p(&a.country)
-                ),
-            )
-        })
+        .map(|a| (a.label.clone(), address_value(a)))
         .collect();
     doc.put_labelled("address", "ADR", &entries);
     stamp(&mut doc, now)?;
@@ -778,6 +921,38 @@ mod tests {
         assert!(out.contains("REV:"));
     }
 
+    /// One number and one link changed: the others keep their lines as written, with the types
+    /// Skykeep has no label for and Apple's own labels, and the changed link keeps Apple's label.
+    #[test]
+    fn an_unchanged_number_or_link_keeps_its_own_line() {
+        let card = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Lee;Kim;;;\r\nFN:Kim Lee\r\nTEL;TYPE=CELL,VOICE;PREF=1:tel:+15550100\r\nTEL;TYPE=WORK,TEXT:+1 555 0101\r\nitem1.URL;type=pref:https://a.example\r\nitem1.X-ABLabel:_$!<HomePage>!$_\r\nitem2.URL:https://b.example\r\nitem2.X-ABLabel:_$!<HomePage>!$_\r\nUID:kim\r\nEND:VCARD\r\n";
+        let before = read(card).unwrap();
+        let mut mine = before.contact.clone();
+        for m in &mut mine.methods {
+            match m.value.as_str() {
+                "+1 555 0101" => m.value = "+1 555 0111".into(),
+                "https://b.example" => m.value = "https://c.example".into(),
+                _ => {}
+            }
+        }
+        let c = CardChange {
+            contact: &mine,
+            base: Some(&before.contact),
+            details: None,
+            base_details: None,
+        };
+        let out = change(card, &c, 1_900_000_000).unwrap();
+        for kept in [
+            "TEL;TYPE=CELL,VOICE;PREF=1:tel:+15550100\r\n",
+            "TEL;TYPE=WORK:+1 555 0111\r\n",
+            "item1.URL;type=pref:https://a.example\r\nitem1.X-ABLabel:_$!<HomePage>!$_\r\n",
+            "item2.URL:https://c.example\r\nitem2.X-ABLabel:_$!<HomePage>!$_\r\n",
+        ] {
+            assert!(out.contains(kept), "{kept}\n{out}");
+        }
+        assert_eq!(read(&out).unwrap().contact.methods, mine.methods);
+    }
+
     #[test]
     fn a_name_and_company_change_rewrites_n_org_and_fn_keeping_the_prefix() {
         let before = read(APPLE).unwrap();
@@ -799,6 +974,28 @@ mod tests {
         assert_eq!(after.contact.company.as_deref(), Some("Acme; Labs"));
         assert_eq!(after.details.department.as_deref(), Some("Research"));
         assert_eq!(after.details.prefix.as_deref(), Some("Dr."));
+    }
+
+    /// Saved from a form opened before another device's change arrived: that change stays.
+    #[test]
+    fn what_another_device_changed_meanwhile_stays() {
+        let opened = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:1\r\nN:Rao;Asha;;;\r\nFN:Asha Rao\r\nTEL;TYPE=CELL:111\r\nTEL;TYPE=HOME:222\r\nEND:VCARD\r\n";
+        let now = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:1\r\nN:Rao;Aasha;;;\r\nFN:Aasha Rao\r\nTEL;TYPE=CELL:111\r\nTEL;TYPE=HOME:222\r\nTEL;TYPE=WORK:333\r\nEND:VCARD\r\n";
+        let base = read(opened).unwrap().contact;
+        let mut mine = base.clone();
+        mine.last_name = Some("Menon".into());
+        mine.methods[1].value = "223".into();
+        let c = CardChange {
+            contact: &mine,
+            base: Some(&base),
+            details: None,
+            base_details: None,
+        };
+        let after = read(&change(now, &c, 0).unwrap()).unwrap().contact;
+        assert_eq!(after.first_name.as_deref(), Some("Aasha"));
+        assert_eq!(after.last_name.as_deref(), Some("Menon"));
+        let numbers: Vec<_> = after.methods.iter().map(|m| m.value.as_str()).collect();
+        assert_eq!(numbers, ["111", "223", "333"]);
     }
 
     #[test]

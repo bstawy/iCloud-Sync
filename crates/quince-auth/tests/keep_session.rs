@@ -729,43 +729,126 @@ async fn apple_asking_to_slow_down_while_renewing_is_not_a_sign_in() {
     );
 }
 
-/// Apple refusing the tokens when they are traded after a refused pass (accountLogin 421, 401 or
-/// another 4xx): the look every pass makes decides, as on main. `/validate` vouching, the session
-/// stays as it is: no password, no sign-out, and no renewal again until the gap is out.
+/// Every service refusing and Apple turning the tokens down too (accountLogin 421, 401, 450):
+/// the session is over, whatever `/validate` answers. Skykeep signs back in with the kept
+/// password; Apple wanting a code is said, stays said, and is not asked about again. `/validate`
+/// was believed instead, and every sync failed with nothing on screen (27 Dec 2026).
 #[tokio::test]
-async fn apple_refusing_the_renewal_falls_back_to_the_usual_look() {
-    for status in [421_u16, 401, 400] {
-        let dir = tempfile::tempdir().unwrap();
-        signed_in(dir.path()).await;
-        let server = MockServer::start().await;
-        validate_ok_and_login(&server, status).await;
-        mount_init(&server).await;
-        let mut client = client_for(&server, dir.path());
-        assert_eq!(client.ensure_session().await, Kept::Alive);
-        client.session_refused(client.session_generation());
-        assert_eq!(
-            client.ensure_session().await,
-            Kept::Alive,
-            "{status}: as `/validate` says"
-        );
-        let reqs = server.received_requests().await.unwrap();
-        assert!(
-            requests_to(&reqs, "/signin/init").is_empty(),
-            "{status}: never the password"
-        );
-        assert!(
-            client.session().session_token.is_some(),
-            "{status}: the session left as it is"
-        );
-        client.session_refused(client.session_generation());
-        client.ensure_session().await;
-        let reqs = server.received_requests().await.unwrap();
-        assert_eq!(
-            requests_to(&reqs, "/accountLogin").len(),
-            1,
-            "{status}: not again inside the gap"
-        );
+async fn a_session_apple_turns_down_is_signed_back_in_or_said_to_need_a_code() {
+    for status in [421_u16, 401, 450] {
+        for (complete, want) in [(200_u16, Kept::Away), (409, Kept::Code)] {
+            let dir = tempfile::tempdir().unwrap();
+            signed_in(dir.path()).await;
+            let server = MockServer::start().await;
+            validate_ok_and_login(&server, status).await;
+            mount_init(&server).await;
+            mount_complete(&server, complete).await;
+            let mut client = client_for(&server, dir.path());
+            assert_eq!(client.ensure_session().await, Kept::Alive);
+            client.session_refused(client.session_generation());
+            // 200: the password taken, but this Apple still refuses `accountLogin`: not known
+            // to be over, and tried again later behind the sign-in's own wait.
+            assert_eq!(client.ensure_session().await, want, "{status}/{complete}");
+            if want != Kept::Code {
+                continue;
+            }
+            // Another window opening, and the next passes: still the code, with nothing asked.
+            let before = asked(&server).await;
+            assert!(!client.resume().await.unwrap());
+            assert!(client.awaiting_code(), "{status}: a code is still wanted");
+            client.session_refused(client.session_generation());
+            assert_eq!(client.ensure_session().await, Kept::Code);
+            assert_eq!(asked(&server).await, before, "{status}: Apple left alone");
+        }
     }
+}
+
+/// A `400` from `accountLogin` is not Apple turning the tokens down: `/validate` decides, and
+/// the password stays out of it.
+#[tokio::test]
+async fn an_unclear_answer_to_a_renewal_leaves_the_session_to_the_usual_look() {
+    let dir = tempfile::tempdir().unwrap();
+    signed_in(dir.path()).await;
+    let server = MockServer::start().await;
+    validate_ok_and_login(&server, 400).await;
+    mount_init(&server).await;
+    let mut client = client_for(&server, dir.path());
+    client.session_refused(client.session_generation());
+    assert_eq!(client.ensure_session().await, Kept::Alive);
+    let reqs = server.received_requests().await.unwrap();
+    assert!(requests_to(&reqs, "/signin/init").is_empty());
+    assert!(client.session().session_token.is_some());
+}
+
+/// The person comes to the code hours after the lapse, when Apple has forgotten the half-made
+/// sign-in: it is made again once, and its code sent.
+#[tokio::test]
+async fn a_code_asked_for_long_after_the_lapse_starts_the_sign_in_again() {
+    let dir = tempfile::tempdir().unwrap();
+    signed_in(dir.path()).await;
+    let server = MockServer::start().await;
+    validate_ok_and_login(&server, 421).await;
+    mount_init(&server).await;
+    mount_complete(&server, 409).await;
+    let send = "/appleauth/auth/verify/trusteddevice/securitycode";
+    Mock::given(method("PUT"))
+        .and(path(send))
+        .respond_with(ResponseTemplate::new(401))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path(send))
+        .respond_with(ResponseTemplate::new(202))
+        .mount(&server)
+        .await;
+    let mut client = client_for(&server, dir.path());
+    client.session_refused(client.session_generation());
+    assert_eq!(client.ensure_session().await, Kept::Code);
+    assert!(
+        !client.request_code().await.unwrap(),
+        "a code is on its way"
+    );
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(requests_to(&reqs, "/signin/init").len(), 2);
+}
+
+/// The same, with Apple busy as the sign-in is made again: the code is still what is wanted, a
+/// pass doesn't take `/validate`'s 200 for a sign-in, and Send Code works once Apple is back.
+#[tokio::test]
+async fn a_code_that_could_not_be_sent_is_still_wanted() {
+    let dir = tempfile::tempdir().unwrap();
+    signed_in(dir.path()).await;
+    let server = MockServer::start().await;
+    validate_ok_and_login(&server, 421).await;
+    mount_init(&server).await;
+    mount_complete(&server, 409).await;
+    Mock::given(method("PUT"))
+        .and(path("/appleauth/auth/verify/trusteddevice/securitycode"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let mut client = client_for(&server, dir.path());
+    client.session_refused(client.session_generation());
+    assert_eq!(client.ensure_session().await, Kept::Code);
+
+    server.reset().await;
+    validate_ok_and_login(&server, 421).await;
+    Mock::given(method("PUT"))
+        .and(path("/appleauth/auth/verify/trusteddevice/securitycode"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/appleauth/auth/signin/init"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    assert!(client.request_code().await.is_err());
+    assert!(client.awaiting_code(), "Send Code can be pressed again");
+    let before = asked(&server).await;
+    assert_eq!(client.ensure_session().await, Kept::Code);
+    assert_eq!(asked(&server).await, before, "`/validate` is not asked");
 }
 
 /// New iCloud terms waiting: Apple answers `accountLogin` 200 but opens the session only part-way,
@@ -811,9 +894,8 @@ async fn a_session_held_by_new_terms_is_not_counted_as_renewed() {
     );
 }
 
-/// An ordinary lapse met after a refused pass (the cookies and the session token both run out,
-/// so `/validate` fails too): the next look takes it up as every lapse always has been, quietly;
-/// no code.
+/// An ordinary lapse met after a refused pass (the cookies and the session token both run out):
+/// the next look signs back in with the kept password, quietly; no code.
 #[tokio::test]
 async fn an_ordinary_lapse_after_a_refused_pass_is_mended_quietly() {
     let dir = tempfile::tempdir().unwrap();
@@ -838,14 +920,13 @@ async fn an_ordinary_lapse_after_a_refused_pass_is_mended_quietly() {
     let mut client = client_for(&server, dir.path());
     assert_eq!(client.ensure_session().await, Kept::Alive);
     client.session_refused(client.session_generation());
-    // The renewal's tokens refused: the look every pass makes decides at once, finding
-    // `/validate` failing and resuming, quietly.
     assert_eq!(client.ensure_session().await, Kept::Alive);
     let reqs = server.received_requests().await.unwrap();
     assert!(requests_to(&reqs, "/securitycode").is_empty(), "no code");
-    assert!(
-        requests_to(&reqs, "/validate").len() >= 2,
-        "the look every pass makes decided, as it always has"
+    assert_eq!(
+        requests_to(&reqs, "/signin/init").len(),
+        1,
+        "signed in once"
     );
 }
 
@@ -892,4 +973,122 @@ async fn the_phones_one_service_passes_renew_a_session_every_service_refuses() {
     client.service_refused("calendar", g);
     client.ensure_session().await;
     assert_eq!(logins(&server.received_requests().await.unwrap()), 1);
+}
+
+/// Apple slow to answer `/validate` (here a second; on a bad network up to a minute): the
+/// session alive, and Apple's answer the one at `path` with `delay`.
+async fn slow(server: &MockServer, at: &str, delay: std::time::Duration) {
+    Mock::given(method("POST"))
+        .and(path(at))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(delay)
+                .set_body_json(json!({
+                    "dsInfo": { "dsid": "1234567890" },
+                    "webservices": {
+                        "ckdatabasews": { "url": "https://p00-ckdatabasews.test.invalid:443", "status": "active" }
+                    }
+                })),
+        )
+        .mount(server)
+        .await;
+}
+
+/// The session's lock was held across the heartbeat and a renewal (15 s to connect, a minute to
+/// read), so every command, note opened and Drive-folder listing waited behind a slow Apple.
+/// Looked at through `keep::ensure_session`, the client is free while Apple answers, and the
+/// look still ends as it did: alive.
+#[tokio::test]
+async fn the_client_is_free_while_apple_answers_a_look() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    signed_in(dir.path()).await;
+    let server = MockServer::start().await;
+    slow(&server, "/setup/ws/1/validate", Duration::from_secs(1)).await;
+    slow(&server, "/setup/ws/1/accountLogin", Duration::from_secs(1)).await;
+    let client = Arc::new(tokio::sync::Mutex::new(client_for(&server, dir.path())));
+
+    for renewing in [false, true] {
+        if renewing {
+            let mut c = client.lock().await;
+            let g = c.session_generation();
+            c.session_refused(g);
+        }
+        let looking = tokio::spawn({
+            let client = Arc::clone(&client);
+            async move { quince_auth::keep::ensure_session(&client).await.0 }
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!looking.is_finished(), "Apple hasn't answered yet");
+        let took = tokio::time::timeout(Duration::from_millis(100), client.lock()).await;
+        assert!(
+            took.is_ok(),
+            "the client waited on Apple (renewing: {renewing})"
+        );
+        drop(took);
+        assert_eq!(looking.await.unwrap(), Kept::Alive);
+    }
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(requests_to(&reqs, "/validate").len(), 1);
+    assert_eq!(requests_to(&reqs, "/accountLogin").len(), 1, "renewed once");
+}
+
+/// Passes starting together still cost Apple one look: the second waits for the first, not on
+/// the client, and is answered from what the first found.
+#[tokio::test]
+async fn looks_started_together_ask_apple_once() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    signed_in(dir.path()).await;
+    let server = MockServer::start().await;
+    slow(&server, "/setup/ws/1/validate", Duration::from_millis(500)).await;
+    slow(
+        &server,
+        "/setup/ws/1/accountLogin",
+        Duration::from_millis(500),
+    )
+    .await;
+    let client = Arc::new(tokio::sync::Mutex::new(client_for(&server, dir.path())));
+    {
+        let mut c = client.lock().await;
+        let g = c.session_generation();
+        c.session_refused(g);
+    }
+    let looks: Vec<_> = (0..4)
+        .map(|_| {
+            let client = Arc::clone(&client);
+            tokio::spawn(async move { quince_auth::keep::ensure_session(&client).await.0 })
+        })
+        .collect();
+    for look in looks {
+        assert_eq!(look.await.unwrap(), Kept::Alive);
+    }
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(requests_to(&reqs, "/accountLogin").len(), 1, "one renewal");
+    assert!(requests_to(&reqs, "/validate").is_empty(), "alive by it");
+}
+
+/// A sign-out made while a look waits on Apple: the look's answer is not taken into whatever
+/// the client holds now, so a session signed out stays signed out, nothing of it written back.
+#[tokio::test]
+async fn an_answer_for_a_session_signed_out_meanwhile_is_not_taken() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    signed_in(dir.path()).await;
+    let server = MockServer::start().await;
+    slow(&server, "/setup/ws/1/validate", Duration::from_millis(500)).await;
+    let client = Arc::new(tokio::sync::Mutex::new(client_for(&server, dir.path())));
+    let looking = tokio::spawn({
+        let client = Arc::clone(&client);
+        async move { quince_auth::keep::ensure_session(&client).await.0 }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    client.lock().await.sign_out().unwrap();
+    assert_eq!(looking.await.unwrap(), Kept::Away, "nothing known of it");
+    let c = client.lock().await;
+    assert!(c.session().webservices.is_none() && c.session().session_token.is_none());
+    assert!(!c.has_stored_session(), "the sign-out stands");
 }

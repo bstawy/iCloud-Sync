@@ -12,7 +12,7 @@
       "id": "GPL-3.0-only",
       "name": "GNU General Public License v3.0",
       "users": ["libde265 (Windows build)", "libheif 1.23.7 (Windows build)", "x265 (Windows build)"],
-      "notice": "x265: Copyright (C) 2013-2020 MulticoreWare, Inc. Under the GNU General Public License version 2 or (at your option) any later version, taken here under version 3. Source: https://bitbucket.org/multicoreware/x265_git\n\nBuilt into the Windows build of Skykeep by vcpkg (https://github.com/microsoft/vcpkg, port x265) as part of libheif, and linked statically. The Lesser GPL v3.0 of libheif and libde265 is written as additional permissions on this licence, so it is shipped with them as well.",
+      "notice": "x265: Copyright (C) 2013-2020 MulticoreWare, Inc. Under the GNU General Public License version 2 or (at your option) any later version, taken here under version 3. Source: https://bitbucket.org/multicoreware/x265_git\n\nBuilt into the Windows build of iCloud Sync by vcpkg (https://github.com/microsoft/vcpkg, port x265) as part of libheif, and linked statically. The Lesser GPL v3.0 of libheif and libde265 is written as additional permissions on this licence, so it is shipped with them as well.",
       "file": "LICENSE"
     }
   ]

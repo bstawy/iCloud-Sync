@@ -7,13 +7,12 @@ import { useI18n } from "../../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useModalFocus } from "../../lib/focus";
 import { X } from "lucide-react";
+import { icon } from "../../components/icon";
 import { pictureSrc, type Photo } from "../../lib/ipc";
+import { DateField } from "../../components/DateField";
+import { TimeField } from "../../components/TimeField";
+import { clockOf, momentOf } from "./adjusted";
 
-/** A moment as the field takes it, in this computer's own time: 2026-06-30T21:26:54. */
-const local = (seconds: number) => {
-  const d = new Date(seconds * 1000);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-};
 /** "GMT+05:30", as icloud.com names the zone. */
 const zone = () => {
   const m = -new Date().getTimezoneOffset();
@@ -24,10 +23,11 @@ export function AdjustDate({ photo, onSave, onClose }: { photo: Photo; onSave: (
   const { dateLocale, t, withHourCycle } = useI18n();
   const sheetRef = useRef<HTMLFormElement | null>(null);
   useModalFocus(sheetRef);
-  const [value, setValue] = useState(() => local(photo.takenAt));
+  const [value, setValue] = useState(() => clockOf(photo.takenAt));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // A date field's month open takes Escape first.
+      if (e.key !== "Escape" || document.querySelector(".day-pop")) return;
       e.preventDefault();
       e.stopPropagation();
       onClose();
@@ -35,8 +35,7 @@ export function AdjustDate({ photo, onSave, onClose }: { photo: Photo; onSave: (
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
-  const ms = Date.parse(value);
-  const next = Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+  const next = momentOf(value, photo.takenAt);
   const changed = next !== null && next !== photo.takenAt && next > -2_208_988_800 && next < 253_402_300_800;
   const shown = new Date(photo.takenAt * 1000).toLocaleString(dateLocale(), withHourCycle({ dateStyle: "medium", timeStyle: "medium" }));
   return (
@@ -53,7 +52,7 @@ export function AdjustDate({ photo, onSave, onClose }: { photo: Photo; onSave: (
         }}
       >
         <button type="button" className="icon-button small round sheet-close" aria-label={t("ui.close")} onClick={onClose}>
-          <X size={16} strokeWidth={2.2} aria-hidden="true" />
+          <X {...icon("md")} aria-hidden="true" />
         </button>
         <h2>{t("photos.adjustDateTime")}</h2>
         <div className="px-dl-pics" aria-hidden="true">
@@ -63,16 +62,24 @@ export function AdjustDate({ photo, onSave, onClose }: { photo: Photo; onSave: (
         <div className="px-date-grid">
           <span>{t("photos.original")}</span>
           <output className="px-date-was">{shown}</output>
-          <label htmlFor="px-adjusted">{t("photos.adjusted")}</label>
-          <input
-            id="px-adjusted"
-            className="field px-date-field"
-            type="datetime-local"
-            step={1}
-            value={value}
-            autoFocus
-            onChange={(e) => setValue(e.target.value)}
-          />
+          <span>{t("photos.adjusted")}</span>
+          <span className="px-date-field">
+            <DateField
+              className="field"
+              label={t("calendar.whenDate", { label: t("photos.adjusted") })}
+              value={value.day}
+              autoFocus
+              onChange={(day) => setValue((v) => ({ ...v, day }))}
+            />
+            <TimeField
+              className="field"
+              label={t("calendar.whenTime", { label: t("photos.adjusted") })}
+              hours={value.h}
+              minutes={value.m}
+              seconds={value.s}
+              onChange={(h, m, s) => setValue((v) => ({ ...v, h, m, s }))}
+            />
+          </span>
         </div>
         <div className="sheet-actions">
           <button type="button" className="quiet" onClick={onClose}>

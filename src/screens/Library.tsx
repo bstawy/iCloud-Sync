@@ -1,5 +1,5 @@
 import { listenHere } from "../lib/listenHere";
-import { ToastHost, toast } from "../components/Toast";
+import { ToastHost, dismissToast, toast } from "../components/Toast";
 import { UpdateNotice } from "../components/UpdateNotice";
 import { EmptyState } from "../components/EmptyState";
 import { StatusLine } from "../components/StatusLine";
@@ -10,11 +10,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { api, DATA_ACCESS, messageOf, NEW_EVENT, SYNCED, type AccountInfo, type DataAccess } from "../lib/ipc";
 import { ApprovalNotice, ApprovalScreen, awaitsApproval } from "../components/DeviceApproval";
 import { SyncProvider, serviceOf, useSync, useSyncActions } from "../lib/sync";
-import { AccountCard } from "../components/Account";
+import { SyncTrouble } from "../components/Account";
 import { InUse } from "../components/InUse";
 import { openActivityElsewhere } from "../lib/inUse";
 import { AppFootContext } from "../components/AppFoot";
-import { useFloatOnTop } from "../components/FloatOnTop";
 import { useSidePane } from "../components/SidePane";
 import { reveal, revealInAddress, takeWaiting, type Reveal } from "../lib/reveal";
 import { rich, useI18n } from "../lib/i18n";
@@ -162,7 +161,9 @@ function FirstSyncHint() {
     if (!report) return;
     const synced = report.services.some((s) => s.lastSyncedAt);
     if (startedEmpty.current === null) startedEmpty.current = !synced;
-    if (!startedEmpty.current || !synced) return;
+    // Said once both apps it names have arrived, not with the first of six.
+    const named = report.services.filter((s) => s.service === "notes" || s.service === "reminders");
+    if (!startedEmpty.current || !synced || named.some((s) => !s.lastSyncedAt)) return;
     startedEmpty.current = false;
     try {
       if (window.localStorage.getItem(FIRST_HINT_KEY)) return;
@@ -243,7 +244,23 @@ function Drawn({ then }: { then: () => void }) {
   return null;
 }
 
-export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => Promise<void>; onShown?: () => void }) {
+/** Apple wants the person before anything syncs again: what is said, and what Sign In opens. */
+export type NeedsSignIn = {
+  message: string;
+  /** Apple ended the session, rather than asking for a code. */
+  ended?: boolean;
+  run: () => void;
+};
+
+export function Library({
+  onSignOut,
+  onShown,
+  needsSignIn = null,
+}: {
+  onSignOut: (keep: boolean) => Promise<void>;
+  onShown?: () => void;
+  needsSignIn?: NeedsSignIn | null;
+}) {
   const { t, appName } = useI18n();
   const [services, setServices] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -272,6 +289,19 @@ export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => 
       void off.then((f) => f());
     };
   }, [takeAccount]);
+  // In an app's own screen it is said over the foot of the content, until put away. Settings
+  // says it on the account itself, where it stays for as long as it is so.
+  const inApp = selected !== null && selected !== "settings";
+  useEffect(() => {
+    if (!needsSignIn || !inApp) return undefined;
+    const id = toast({
+      message: needsSignIn.message,
+      tone: needsSignIn.ended ? "error" : "info",
+      duration: null,
+      action: { label: t("signin.signIn"), run: needsSignIn.run },
+    });
+    return () => dismissToast(id);
+  }, [needsSignIn, inApp, t]);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const checkAgain = () => {
@@ -473,6 +503,18 @@ export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => 
     };
   }, [services]);
 
+  // Asking Apple again, once the person has done what a page below says.
+  const tryAgain = (
+    <>
+      <p className="device-approval-status" role="status" aria-live="polite">
+        <span>{checkError ?? (checking ? t("library.checkingWithApple") : "")}</span>
+      </p>
+      <button className="primary" onClick={checkAgain} disabled={checking}>
+        {t("library.tryAgain")}
+      </button>
+    </>
+  );
+
   // Apple waiting on something at icloud.com (new terms, an account to finish): every service
   // fails until then, so an app's window says so in its place, and Skykeep's window above its
   // page. One plain answer, with where to do it.
@@ -488,29 +530,31 @@ export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => 
     <p>
       {rich(t(atIcloud === "terms" ? "library.signinBrowserActionTerms" : "library.signinBrowserAction"))}
     </p>
-    <p className="device-approval-status" role="status" aria-live="polite">
-      <span>{checkError ?? (checking ? t("library.checkingWithApple") : "")}</span>
-    </p>
-    <button className="primary" onClick={checkAgain} disabled={checking}>
-      {t("library.tryAgain")}
-    </button>
+    {tryAgain}
   </div>
     ) : null;
 
+  // Advanced Data Protection with web access off: every read would fail, and each screen would
+  // say so its own way. One plain answer, with Apple's own switch.
+  const webAccessNotice = (
+    <div className="web-access-off" role="alert">
+      <h1>{t("library.webAccessOffTitle")}</h1>
+      <p>{t("library.webAccessOffDesc1")}</p>
+      <p>{rich(t("library.webAccessOffDesc2"))}</p>
+      {tryAgain}
+    </div>
+  );
+
   // The sidebar button: in an app's own window, over an app (not a notice in its place).
   const side = useSidePane(SOLO !== "settings" && !NOTE_WINDOW && !icloudNotice && webAccess !== false ? SOLO : null);
-  // Float on Top, beside the sidebar button (#40); in a note's own window at the top left, and
-  // remembered for note windows apart from Notes' own.
-  const float = useFloatOnTop(SOLO !== "settings" && !icloudNotice && webAccess !== false ? (NOTE_WINDOW ? "note" : SOLO) : null);
 
-  // An app's own window: the account and sync status at the foot of the app's own sidebar,
-  // opening Settings in the main window (see `choose`); above it, while an app connected
-  // through Skykeep is at work, the line that says so, opening Connections' Activity there.
+  // An app's own window: at the foot of the app's own sidebar, only while there is something to
+  // say, an app connected through Skykeep at work (opening Connections' Activity in the main
+  // window) and this app's sync gone wrong (opening Settings there, see `choose`).
   const soloFoot = SOLO !== "settings" ? (
     <>
       <InUse onOpen={openActivityElsewhere} />
-      <AccountCard
-        current={false}
+      <SyncTrouble
         onOpen={() => choose("settings")}
         app={(() => {
           const app = SCREENS.find((s) => s.key === SOLO);
@@ -528,7 +572,6 @@ export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => 
       <AppFootContext.Provider value={soloFoot}>
       <div className={`library enter-library is-solo${side.className}${NOTE_WINDOW ? " is-note-window" : ""}`} data-app={SOLO}>
         {side.button}
-        {float}
 
         {/* Which screen is in front, for its layout (each screen's CSS keys on it): asked with
             :has() across the whole content instead, WebKit checked it again on every change
@@ -540,26 +583,17 @@ export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => 
           {/* In Skykeep's own window the same notice sits above the page, and Settings stay
               usable beneath it (Sign Out, Try Again). */}
           {icloudNotice && selected === "settings" && icloudNotice}
+          {webAccess === false && selected === "settings" && webAccessNotice}
           {icloudNotice && selected !== "settings" ? (
             icloudNotice
           ) : webAccess === false && selected !== "settings" ? (
-            // Advanced Data Protection with web access off: every read would fail, and each
-            // screen would say so its own way. One plain answer, with Apple's own switch.
-            <div className="web-access-off" role="alert">
-              <h1>{t("library.webAccessOffTitle")}</h1>
-              <p>
-                {t("library.webAccessOffDesc1")}
-              </p>
-              <p>
-                {rich(t("library.webAccessOffDesc2"))}
-              </p>
-            </div>
+            webAccessNotice
           ) : (
             <>
               {selected === "settings" && (
                 <ScreenBoundary key="settings" name={t("sidebar.settings")}>
                   <Suspense fallback={null}>
-                    <SettingsView onSignOut={onSignOut} />
+                    <SettingsView onSignOut={onSignOut} needsSignIn={needsSignIn} />
                     <Drawn then={drawn} />
                   </Suspense>
                 </ScreenBoundary>
@@ -578,7 +612,7 @@ export function Library({ onSignOut, onShown }: { onSignOut: (keep: boolean) => 
             </>
           )}
           {ready && services.length === 0 && (
-            <EmptyState>
+            <EmptyState title={t("empty.noApps")}>
               {t("library.emptyServices")}
             </EmptyState>
           )}

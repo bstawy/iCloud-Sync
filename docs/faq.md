@@ -8,15 +8,19 @@ Short answer: it runs only on your machine, it's open source, and it only talks 
 
 The longer answers people usually want:
 
-**How does sign-in work?** The same way icloud.com does: your Apple Account password, then a code you approve on your iPhone. I rebuilt Apple's SRP sign-in in Rust, so the password itself is never sent over the network. Skykeep proves it to Apple instead.
+**How does sign-in work?** The same way icloud.com does: your Apple Account password, then a code from your iPhone or a text message. I rebuilt Apple's SRP sign-in in Rust, so the password itself is never sent over the network. Skykeep proves it to Apple instead.
 
-**Does it keep my password?** Yes, in your system keyring (Windows Credential Manager, GNOME Keyring or KWallet, the Android Keystore) and nowhere else. Apple ends web sessions every few days, and this is how Skykeep signs back in without asking you again. Signing out deletes it.
+**Does it keep my password?** Yes, in your system keyring (Windows Credential Manager, GNOME Keyring or KWallet, the Android Keystore) and nowhere else. Apple ends web sessions every few days, and this is how Skykeep signs back in without asking you again. Signing out deletes it. Prefer it isn't kept? Untick Remember password as you sign in, or turn it off in Settings › Privacy; Skykeep then asks for it when Apple ends the session.
 
-**Can it send my data anywhere else?** No. The engine's DNS resolver won't look up any host that isn't Apple's. A calendar server you add gets its own connection, locked to that server.
+**Can it send my data anywhere else?** No. The engine's DNS resolver won't look up any host that isn't Apple's. A calendar server you add gets its own connection, locked to that server. The one exception is yours to make: an AI app you add in Connections can read what you let it, and may send that to the company behind it.
 
 **Is it official?** No. Skykeep is an independent open-source project that uses the same web services icloud.com uses.
 
 **Could it get my account locked?** It's built not to. A refused password makes it wait longer before each new try, that wait survives restarts, and it stops as soon as Apple says an account is locked or rate-limited.
+
+**Will a large photo library run into Apple's limits?** Backup downloads three files at a time. When Apple refuses one or the connection drops, it stops, and two minutes later carries on where it left off.
+
+**Can it delete my files by mistake?** Back up iCloud only copies: it never deletes anything, and a photo you delete in iCloud stays in the backup. The iCloud Drive folder works as it does on a Mac: delete a file there and it's deleted from iCloud too, where Recently Deleted keeps it for 30 days.
 
 **What if Apple changes something?** Syncing can pause until I ship an update. Your library is on your disk, so the apps keep opening in the meantime.
 
@@ -51,7 +55,7 @@ Yes. Skykeep Drive browses, previews, uploads and downloads your iCloud Drive, a
 <details>
 <summary>How do I sync iCloud Calendar and Contacts on Linux?</summary>
 
-Skykeep Calendar shows and edits your iCloud calendars from day to year view, with Nextcloud and other CalDAV calendars beside them, and event and reminder alerts ring even with every window closed. Skykeep Contacts edits every field, imports vCard and CSV files and exports vCard. Both stay in sync with your iPhone, and both also work on Windows.
+Skykeep Calendar shows and edits your iCloud calendars from day to year view, with Nextcloud and other CalDAV calendars beside them, and event and reminder alerts ring even with every window closed, from the tray. Skykeep Contacts edits every field, imports vCard and CSV files and exports vCard. Both stay in sync with your iPhone, and both also work on Windows.
 </details>
 
 <details>
@@ -99,9 +103,15 @@ Notes, Reminders, Drive and Photos open only to a full sign-in with two-factor, 
 <details>
 <summary>How do I report a problem?</summary>
 
-In Skykeep, open Settings › Software Update › Report a Problem (on Android: Settings › About). Say what went wrong, and if you can, turn on recording while you make it happen again. Skykeep saves a zip to `Downloads/Skykeep` (on Android it hands it to the share sheet) and opens a bug report with your details filled in; drag the zip into it. The zip holds your Skykeep version and system, recent crash notes, and the log of the addresses Skykeep asked with Apple's answer codes. Your name, email and file names are taken out, and passwords, tokens and your library's contents are never in it. You can read every file before it is saved, and nothing is sent until you post it.
+In Skykeep, open Settings › Software Update › Report a Problem (on Android: Settings › About). Say what went wrong, and if you can, turn on recording while you make it happen again. Skykeep saves a zip to `Downloads/Skykeep` (on Android it hands it to the share sheet) and opens a bug report with your details filled in; drag the zip into it. The zip holds your Skykeep version and system, recent crash notes, and the log of the addresses Skykeep asked with Apple's answer codes. Your name, email and file names are taken out, and passwords, tokens and your library are left out. You can read every file before it is saved, and nothing is sent until you post it.
 
 If Skykeep won't open at all, it leaves `Skykeep crash <date>.txt` in `Downloads/Skykeep`. Attach that to a [bug report](https://github.com/YashwanthKamireddi/Skykeep/issues/new?template=bug_report.yml).
+</details>
+
+<details>
+<summary>How do I remove Skykeep completely?</summary>
+
+First sign out in Skykeep's settings and choose to remove the copy from this computer: that deletes your library, your session and your password from it. Then uninstall Skykeep as you installed it. Nothing is deleted from iCloud.
 </details>
 
 ## What else it does
@@ -110,8 +120,8 @@ If Skykeep won't open at all, it leaves `Skykeep crash <date>.txt` in `Downloads
 
 **Send to iPhone.** Right-click any file in your file manager and choose Send to iPhone: photos land in Photos, documents in Files, wherever the phone is. Nothing to install on the iPhone.
 
-**Alerts with every window closed.** Skykeep can start in the tray at login, so reminder and event alerts ring when your phone would.
+**Alerts with every window closed.** Skykeep can start in the tray at login, so reminder and event alerts ring when your phone would. GNOME shows no tray by itself (Ubuntu adds one): there, add the AppIndicator extension or keep a window open.
 
 **Back up iCloud.** Every original photo and video, and all of iCloud Drive, copied to a folder or drive you choose and kept current. Changed files keep their earlier version, and a backup never deletes.
 
-**Use it from other programs.** Launchers, status bars and scripts can read today's reminders, upcoming events, notes and contacts as JSON, and add reminders, events and notes, through the `skykeep` command. See [docs/cli.md](cli.md). On Linux, desktop shells and widgets can also show Calendar and Reminders over D-Bus and hear when they change, with nothing to poll: see [docs/dbus.md](dbus.md).
+**Use it from other programs.** Launchers, status bars and scripts can read today's reminders, upcoming events, notes and contacts as JSON, and add reminders, events and notes, through the `skykeep` command. See [docs/cli.md](cli.md).

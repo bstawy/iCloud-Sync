@@ -2,7 +2,7 @@
 // name (prefix, middle, suffix, nickname, phonetic), work, dates, related people, social
 // profiles, instant messages, labels in Apple's own words — and the photo, chosen and cropped.
 import { engine } from "./engine.mjs";
-import { SERVICES, installStub, openScreen } from "./stub.mjs";
+import { choices, installStub, openScreen, SERVICES } from "./stub.mjs";
 
 const b = await engine.launch();
 const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
@@ -56,7 +56,7 @@ ok((await page.getByLabel("Middle").count()) === 0, "fields holding nothing wait
 
 await page.getByLabel("Nickname").fill("Zee");
 await page.getByRole("button", { name: "Add Field" }).click();
-const offered = await page.getByRole("menuitem").allInnerTexts();
+const offered = await choices(page, "menuitem");
 ok(["Phone", "Email", "URL", "Address", "Date", "Related Name", "Social Profile", "Instant Message", "Middle name", "Phonetic last name"].every((x) => offered.includes(x)),
   `Add Field offers every kind  ${JSON.stringify(offered)}`);
 await page.getByRole("menuitem", { name: "Middle name" }).click();
@@ -74,8 +74,8 @@ await page.getByLabel("Date 8, day").fill("4");
 await page.getByRole("button", { name: "Add Field" }).click();
 await page.getByRole("menuitem", { name: "Instant Message" }).click();
 await page.getByLabel("Service for detail 9").click();
-const services = await page.getByRole("option").allInnerTexts();
-ok(services.some((s) => /Jabber/.test(s)) && !services.some((s) => /Custom/.test(s)), "a service is picked from Apple's list");
+const services = await choices(page);
+ok(services.some((s) => /Jabber/.test(s)) && !services.some((s) => /Custom/.test(s)), `a service is picked from Apple's list  ${JSON.stringify(services)}`);
 await page.getByRole("option", { name: "Jabber" }).click();
 await page.getByLabel("Value for detail 9").fill("zoya@jabber.example");
 
@@ -99,11 +99,11 @@ await page.mouse.down();
 await page.mouse.move(frame.x + 40, frame.y + 120, { steps: 4 });
 await page.mouse.up();
 await page.getByLabel("Zoom").fill("40");
-await page.getByRole("button", { name: "Done" }).click();
+await page.getByRole("dialog", { name: "Contact photo" }).getByRole("button", { name: "Done" }).click();
 await page.waitForTimeout(150);
 ok((await page.locator(".contact-form-head .avatar img").getAttribute("src"))?.startsWith("data:image/jpeg"), "the chosen square shows on the card at once");
 
-await page.getByRole("button", { name: "Save" }).click();
+await page.getByRole("button", { name: "Done", exact: true }).click();
 await page.waitForTimeout(300);
 const sent = await page.evaluate(() => (window.__contactSaves ?? []).at(-1));
 const c = sent?.contact ?? {};
@@ -127,7 +127,7 @@ await page.getByRole("button", { name: /photo/ }).first().click();
 const remove = page.getByRole("button", { name: "Delete Photo" });
 ok((await remove.count()) === 1, "a card with a picture offers to delete it");
 await remove.click();
-await page.getByRole("button", { name: "Save" }).click();
+await page.getByRole("button", { name: "Done", exact: true }).click();
 await page.waitForTimeout(300);
 const gone = (await page.evaluate(() => (window.__contactSaves ?? []).at(-1)))?.contact ?? {};
 ok(gone.photoUrl === null && gone.photoCrop === null, "Delete Photo takes it away");

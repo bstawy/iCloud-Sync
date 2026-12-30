@@ -1,8 +1,12 @@
+import { follow } from "../lib/follow";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { PasswordField } from "../components/PasswordField";
 import { Mark } from "../components/Mark";
 import { Spinner } from "../components/Spinner";
 import { StatusLine } from "../components/StatusLine";
-import { api, messageOf, type SignInResult } from "../lib/ipc";
+import { api, messageOf, reportApi, type SignInResult } from "../lib/ipc";
+import { later } from "../lib/later";
+import { isProblem } from "../lib/problem";
 import { onWindows } from "../lib/platform";
 import { t as translate, useI18n } from "../lib/i18n";
 
@@ -18,6 +22,8 @@ const breakable = (path: string) =>
 
 const STORE = onWindows ? "%APPDATA%\\io.github.yashwanthkamireddi.Skykeep" : "~/.local/share/io.github.yashwanthkamireddi.Skykeep";
 
+const ReportSheet = later(() => import("../components/ReportProblem").then((m) => m.ReportSheet));
+
 /**
  * An error as a sentence: some of the engine's messages start in lower case and end without
  * a stop ("couldn't reach Apple: check your connection"), which reads as a log line.
@@ -26,7 +32,7 @@ export function sentence(message: string) {
   const s = message.trim();
   if (!s) return translate("common.somethingWentWrong");
   const capped = s[0].toUpperCase() + s.slice(1);
-  return /[.!?]$/.test(capped) ? capped : `${capped}.`;
+  return /[.!?。！？]$/.test(capped) ? capped : `${capped}.`;
 }
 
 export function SignIn({
@@ -43,9 +49,33 @@ export function SignIn({
   const { t } = useI18n();
   const [appleId, setAppleId] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(notice ? sentence(notice) : null);
+  /** The try failed in a way the person can't put right here: it can be reported from here, as
+   *  Settings can't be reached without signing in. */
+  const [odd, setOdd] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
+  // Signing in again: the account is known and so is the choice made last time, so the
+  // password is all there is to type.
+  useEffect(() => {
+    let live = true;
+    api.status().then(
+      (s) => {
+        if (!live) return;
+        setRemember(s.rememberPassword !== false);
+        if (!s.appleId) return;
+        setAppleId((typed) => typed || s.appleId || "");
+        passwordRef.current?.focus();
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   // A wait Apple's limits ask for, counted down where it is said, and the button held until
   // it is over — not a number frozen at the moment it was said.
   const [wait, setWait] = useState(0);
@@ -68,20 +98,21 @@ export function SignIn({
     if (!ready) return;
     setBusy(true);
     setError(null);
+    setOdd(false);
     // The fields come back however the try ended, as it is told.
-    await api.signIn(appleId.trim(), password).then(onResult).catch((err: unknown) => {
-      const message = messageOf(err);
-      const seconds = /Try again in (\d+) seconds/.exec(message);
-      if (seconds) {
-        setWait(Number(seconds[1]));
-        setError(null);
-      } else {
-        // Apple's refusal names no field, so neither can this; it can say what to do.
-        setError(
-          /Apple (ID|Account) or password/.test(message)
-            ? t("signin.accountOrPasswordIncorrect")
-            : sentence(message),
-        );
+    await api.signIn(appleId.trim(), password, remember).then(onResult).catch((err: unknown) => {
+      // A wait is counted down on the button from the moment it begins. One Apple itself has
+      // just asked for is said too: with the button left open, the next press was how a person
+      // found out they were held.
+      const seconds = isProblem(err) ? Number(err.params?.seconds) : NaN;
+      if (Number.isFinite(seconds)) setWait(seconds);
+      setOdd(!isProblem(err) || err.kind === "unknown" || err.kind === "sign-in-down");
+      setRefused(isProblem(err) && err.kind === "bad-credentials");
+      if (isProblem(err) && err.kind === "cooling-down") setError(null);
+      else {
+        // Said by its kind in the reader's language (messageOf): a wrong password as "Apple
+        // Account or password is incorrect", since Apple's refusal names no field.
+        setError(sentence(messageOf(err)));
       }
     });
     setPassword("");
@@ -96,6 +127,7 @@ export function SignIn({
   }
 
   return (
+    <>
     <form className="sheet enter-sheet" onSubmit={submit} aria-busy={busy} noValidate>
       <Mark className="mark" />
       <h1>{t("signin.title")}</h1>
@@ -123,11 +155,10 @@ export function SignIn({
           autoFocus
           disabled={busy}
         />
-        <input
+        <PasswordField
           ref={passwordRef}
           value={password}
           onChange={edit(setPassword)}
-          type="password"
           autoComplete="current-password"
           placeholder={t("signin.password")}
           aria-label={t("signin.password")}
@@ -136,6 +167,10 @@ export function SignIn({
           disabled={busy}
         />
       </div>
+      <label className="signin-remember">
+        <input type="checkbox" className="check-box" checked={remember} disabled={busy} onChange={(e) => setRemember(e.target.checked)} />
+        <span>{t("signin.rememberPassword")}</span>
+      </label>
 
       <button className="primary" type="submit" disabled={!ready} aria-disabled={!ready}>
         {busy && <Spinner small />}
@@ -151,7 +186,11 @@ export function SignIn({
           rather than pushing the screen about. */}
       <div className="sheet-status">
         {error ? (
-          <StatusLine tone="error" id="signin-error">{error}</StatusLine>
+          <>
+            <StatusLine tone="error" id="signin-error">{error}</StatusLine>
+            {refused && <button type="button" className="link" onClick={() => follow("https://iforgot.apple.com")}>{t("signin.forgotPassword")}</button>}
+            {odd && <button type="button" className="link" onClick={() => setReporting(true)}>{t("report.row")}…</button>}
+          </>
         ) : (
           <p className="assurance">{t("signin.passwordAssurance")}</p>
         )}
@@ -193,5 +232,17 @@ export function SignIn({
         </div>
       </details>
     </form>
+      {reporting && (
+        <ReportSheet
+          recording={null}
+          onRecord={() => {
+            setReporting(false);
+            void reportApi.recordStart().catch((e: unknown) => setError(sentence(messageOf(e))));
+          }}
+          onSaved={() => undefined}
+          onClose={() => setReporting(false)}
+        />
+      )}
+    </>
   );
 }

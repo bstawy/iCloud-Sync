@@ -15,6 +15,14 @@ use tokio::sync::Mutex;
 /// stored just after would put the old state back with nothing left to lay over it.
 static PASS: Mutex<()> = Mutex::const_new(());
 
+/// How many deleted reminders Undo can bring back, the latest first.
+const DELETES_KEPT: usize = 20;
+
+/// The reminders deleted here, as they were, with whose library they left, for Undo. In memory
+/// only: Undo is for the moment after a delete, as on the iPhone; later, the reminder is in
+/// Recently Deleted at Apple.
+static DELETED: std::sync::Mutex<Vec<(String, shared::Delete)>> = std::sync::Mutex::new(Vec::new());
+
 /// A reminder list, with how many are still open in it.
 #[derive(uniffi::Record)]
 pub struct RList {
@@ -94,14 +102,35 @@ pub struct RSync {
     pub paused: bool,
 }
 
+/// An all-day date as Apple keeps it (that day's midnight in UTC) as the phone has it: the same
+/// day's midnight in `zone`. Read as a moment, it was the day before west of Greenwich, and
+/// rang at half past two in the afternoon in India.
+fn day_here(due: i64, zone: &jiff::tz::TimeZone) -> i64 {
+    quince_core::calendar::instant_of(due, zone)
+}
+
+/// [`day_here`] turned back: any moment of a day in `zone`, as Apple keeps that day. Sent as it
+/// was, the phone's midnight put an all-day reminder a day early on every device in India, and
+/// closing one's details moved it.
+fn day_at_apple(due: i64, zone: &jiff::tz::TimeZone) -> i64 {
+    let wall = quince_core::calendar::wall_clock(due, zone);
+    wall - wall.rem_euclid(86_400)
+}
+
 fn item(r: Reminder) -> RItem {
     let repeats = r.repeats();
+    let due_at = if r.all_day {
+        let zone = jiff::tz::TimeZone::system();
+        r.due_at.map(|at| day_here(at, &zone))
+    } else {
+        r.due_at
+    };
     RItem {
         guid: r.guid,
         list_guid: r.list_guid,
         title: r.title,
         notes: r.notes,
-        due_at: r.due_at,
+        due_at,
         all_day: r.all_day,
         flagged: r.flagged,
         priority: r.priority,
@@ -261,7 +290,8 @@ impl Account {
         })
     }
 
-    /// Open reminders due from `from` to `to` (Unix seconds): what the phone sets alerts for.
+    /// The reminders due from `from` up to `to` (Unix seconds), done ones among them: what the
+    /// phone sets alerts for, and what Calendar draws.
     pub fn reminders_due_between(&self, from: i64, to: i64) -> Result<Vec<RItem>, EngineError> {
         self.with_library(|l| {
             Ok(l.reminders_due_between(from, to)?
@@ -279,6 +309,11 @@ impl Account {
         due_at: Option<i64>,
         all_day: bool,
     ) -> Result<String, EngineError> {
+        let due_at = if all_day {
+            due_at.map(|at| day_at_apple(at, &jiff::tz::TimeZone::system()))
+        } else {
+            due_at
+        };
         self.with_library(|l| {
             shared::record_reminder_create(
                 l,
@@ -288,6 +323,8 @@ impl Account {
                     due_at,
                     all_day: due_at.map(|_| all_day),
                     flagged: None,
+                    notes: None,
+                    priority: None,
                 },
             )
         })
@@ -295,7 +332,7 @@ impl Account {
 
     /// A reminder changed here: shown at once, sent behind.
     pub fn reminder_edit(&self, guid: String, edit: REdit) -> Result<(), EngineError> {
-        let apple = quince_icloud::reminders::ReminderEdit {
+        let mut apple = quince_icloud::reminders::ReminderEdit {
             title: edit.title,
             notes: if edit.clear_notes {
                 Some(None)
@@ -315,6 +352,10 @@ impl Account {
         };
         self.with_library(|l| {
             let r = Self::stored(l, &guid)?;
+            if apple.all_day.unwrap_or(r.all_day) {
+                let zone = jiff::tz::TimeZone::system();
+                apple.due_at = apple.due_at.map(|d| d.map(|at| day_at_apple(at, &zone)));
+            }
             shared::record_reminder_edit(l, &r, &apple)
         })
     }
@@ -327,11 +368,44 @@ impl Account {
         })
     }
 
-    /// Deleted here, with its subtasks.
+    /// Deleted here, with its subtasks; kept as it was for a moment, for Undo
+    /// ([`Self::reminder_undelete`]).
     pub fn reminder_delete(&self, guid: String) -> Result<(), EngineError> {
-        self.with_library(|l| {
-            let r = Self::stored(l, &guid)?;
-            shared::record_reminder_delete(l, &r)
+        let (lock, account) = self.library()?;
+        let gone = runtime().block_on(async {
+            let mut l = lock.lock().await;
+            let r = Self::stored(&l, &guid).map_err(failed)?;
+            shared::record_reminder_delete_kept(&mut l, &r).map_err(failed)
+        })?;
+        let mut kept = DELETED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        kept.retain(|(_, d)| d.reminder.guid != guid);
+        kept.push((account, gone));
+        let over = kept.len().saturating_sub(DELETES_KEPT);
+        kept.drain(..over);
+        Ok(())
+    }
+
+    /// Undo a delete made here: the reminder back in its list at once, its subtasks with it,
+    /// as they were. Not sent yet, the delete is taken off the queue and Apple never hears of
+    /// it; sent, a restore follows it to Apple. Only a delete of this account's, made in this
+    /// run of the app.
+    pub fn reminder_undelete(&self, guid: String) -> Result<(), EngineError> {
+        let (lock, account) = self.library()?;
+        let deleted = {
+            let mut kept = DELETED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let at = kept
+                .iter()
+                .rposition(|(who, d)| *who == account && d.reminder.guid == guid)
+                .ok_or_else(|| failed("That reminder can’t be brought back from here any more."))?;
+            kept.remove(at).1
+        };
+        runtime().block_on(async {
+            let mut l = lock.lock().await;
+            shared::record_reminder_restore(&mut l, &deleted).map_err(failed)
         })
     }
 
@@ -451,5 +525,40 @@ impl Account {
         let lock = self.library_of(&apple)?;
         let _ = runtime().block_on(self.pass(quince_sync::pass::REMINDERS, &apple, &lock, &PASS));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An all-day date is the same day on the phone as on the iPhone, east and west of
+    /// Greenwich and over a change of clocks, and opening and closing it changes nothing.
+    #[test]
+    fn an_all_day_date_is_the_same_day_both_ways() {
+        // 28 December 2026 and 14 March 2027 (clocks change in the United States), as Apple
+        // keeps them.
+        for apple in [1_798_416_000_i64, 1_804_982_400] {
+            for name in [
+                "Asia/Kolkata",
+                "America/Los_Angeles",
+                "UTC",
+                "Pacific/Kiritimati",
+            ] {
+                let zone = jiff::tz::TimeZone::get(name).unwrap();
+                let here = day_here(apple, &zone);
+                let shown = jiff::Timestamp::from_second(here)
+                    .unwrap()
+                    .to_zoned(zone.clone());
+                let day = jiff::Timestamp::from_second(apple)
+                    .unwrap()
+                    .to_zoned(jiff::tz::TimeZone::UTC)
+                    .date();
+                assert_eq!(shown.date(), day, "{name}");
+                assert_eq!(shown.hour(), 0, "{name}");
+                assert_eq!(day_at_apple(here, &zone), apple, "{name}");
+                assert_eq!(day_at_apple(here + 9 * 3600, &zone), apple, "{name}");
+            }
+        }
     }
 }
