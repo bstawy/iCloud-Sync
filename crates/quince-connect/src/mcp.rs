@@ -414,8 +414,14 @@ impl ServerHandler for Server {
                 Implementation::new("skykeep", self.config.version.clone()).with_title("iCloud Sync"),
             )
             .with_instructions(
+<<<<<<< HEAD
                 "iCloud Sync gives you the person's iCloud Notes, Reminders, Calendar, Contacts, \
                  Drive files and Photos from their own computer. Reads are local and fast; \
+=======
+                "Skykeep gives you the person's iCloud Notes, Reminders, Calendar, Contacts, \
+                 Drive files and Photos from their own computer. Reads are local and fast, \
+                 except a Drive file not kept on it, which drive_read fetches from iCloud first; \
+>>>>>>> upstream/main
                  search looks in all of them at once. Contacts, Drive and Photos can only be \
                  read. Changes appear in iCloud Sync at \
                  once and reach iCloud behind; some wait for the person to allow them in \
